@@ -4,22 +4,28 @@ import base64
 import json
 import pytest
 from agent_tee_attestation.fixtures import ConfidentialMockFixtureGenerator
-from agent_tee_attestation.engine import ConfidentialAttestationEngine
+from agent_tee_attestation.mcp_server import (
+    create_mcp_server,
+    tool_attest_verify_quote,
+    tool_attest_verify_nizk,
+    tool_attest_audit_memory,
+    tool_attest_generate_mock_quote,
+    tool_attest_get_platform_specs,
+)
 
 
-def test_mcp_platform_specs_inspection():
-    from agent_tee_attestation.mcp_server import create_mcp_server
-
+def test_mcp_create_server_import_error():
     try:
         import fastmcp
         server = create_mcp_server()
         assert server is not None
     except ImportError:
-        pytest.skip("fastmcp not installed")
+        with pytest.raises(ImportError) as exc_info:
+            create_mcp_server()
+        assert "fastmcp is required" in str(exc_info.value)
 
 
-def test_mcp_tools_directly():
-    # Test tool functions directly via engine & fixtures
+def test_tool_attest_verify_quote_valid():
     _priv, pubkey_der, pubkey_pem = ConfidentialMockFixtureGenerator.generate_ephemeral_keypair()
     quote = ConfidentialMockFixtureGenerator.create_intel_tdx_quote(
         ephemeral_pubkey_der=pubkey_der,
@@ -27,30 +33,68 @@ def test_mcp_tools_directly():
     )
     quote_b64 = base64.b64encode(quote).decode("ascii")
 
-    from agent_tee_attestation.mcp_server import _ENGINE
-    from agent_tee_attestation.types import TEEPlatform
-
-    # Test with PEM bytes (verifying automatic PEM normalization)
-    report = _ENGINE.verify(
-        quote_bytes=base64.b64decode(quote_b64),
-        platform=TEEPlatform.INTEL_TDX,
-        ephemeral_pubkey_bytes=pubkey_pem,
+    res_raw = tool_attest_verify_quote(
+        platform="intel_tdx",
+        quote_base64=quote_b64,
+        ephemeral_pubkey_pem=pubkey_pem.decode("utf-8"),
     )
-    assert report.valid_signature is True
-    assert report.bound_pubkey_verified is True
+    res = json.loads(res_raw)
+    assert res["valid_signature"] is True
+    assert res["bound_pubkey_verified"] is True
+    assert res["is_secure"] is True
 
 
-def test_mcp_nizk_and_memory_direct_methods():
+def test_tool_attest_verify_quote_invalid_base64_and_platform():
+    res1 = json.loads(tool_attest_verify_quote("intel_tdx", "not_valid_base64!"))
+    assert "error" in res1
+
+    res2 = json.loads(tool_attest_verify_quote("unknown_hw", "AAAA"))
+    assert "error" in res2
+
+
+def test_tool_attest_verify_nizk():
     valid_nizk = ConfidentialMockFixtureGenerator.create_nizk_execution_proof(
         circuit_id="agent-integrity-v1",
         prompt_commitment="sha256_prompt_commit_12345",
-        post_state_root="0x" + "a" * 64,
+        post_state_root="0x" + "aa" * 32,
     )
-    valid, err = ConfidentialAttestationEngine.verify_nizk_execution_proof(valid_nizk)
-    assert valid is True
-    assert err is None
+    res = json.loads(tool_attest_verify_nizk(json.dumps(valid_nizk)))
+    assert res["valid"] is True
+    assert res["error"] is None
 
-    clean_buf = b"\x00" * 1024
-    clean, err = ConfidentialAttestationEngine.audit_memory_scrubbing(clean_buf)
-    assert clean is True
-    assert err is None
+    res_invalid_json = json.loads(tool_attest_verify_nizk("not_json"))
+    assert "error" in res_invalid_json
+
+
+def test_tool_attest_audit_memory():
+    clean_hex = (b"\x00" * 256).hex()
+    res_clean = json.loads(tool_attest_audit_memory(clean_hex))
+    assert res_clean["clean"] is True
+
+    dirty_hex = (b"SECRET_KEY_LEAK" + b"\x00" * 100).hex()
+    res_dirty = json.loads(tool_attest_audit_memory(dirty_hex))
+    assert res_dirty["clean"] is False
+    assert res_dirty["error"] is not None
+
+    res_err = json.loads(tool_attest_audit_memory("not_hex_zzzz"))
+    assert "error" in res_err
+
+
+def test_tool_attest_generate_mock_quote_all_platforms():
+    for p in ["intel_tdx", "amd_sev_snp", "aws_nitro", "apple_secure_enclave"]:
+        res_raw = tool_attest_generate_mock_quote(p)
+        res = json.loads(res_raw)
+        assert res["platform"] == p
+        assert len(res["quote_base64"]) > 0
+        assert "pubkey_pem" in res
+
+    res_bad = json.loads(tool_attest_generate_mock_quote("unknown_platform"))
+    assert "error" in res_bad
+
+
+def test_tool_attest_get_platform_specs():
+    specs = json.loads(tool_attest_get_platform_specs())
+    assert "intel_tdx" in specs
+    assert "amd_sev_snp" in specs
+    assert "aws_nitro" in specs
+    assert "apple_secure_enclave" in specs

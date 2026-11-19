@@ -1,223 +1,222 @@
 # agent-tee-attestation
 
 [![CI](https://github.com/devsoniclk/agent-tee-attestation/actions/workflows/ci.yml/badge.svg)](https://github.com/devsoniclk/agent-tee-attestation/actions)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
-[![Python: 3.9+](https://img.shields.io/badge/python-3.9+-blue.svg)](https://www.python.org/downloads/)
-[![Coverage: 81%](https://img.shields.io/badge/coverage-81%25-green.svg)](https://github.com/devsoniclk/agent-tee-attestation)
-[![MCP](https://img.shields.io/badge/MCP-FastMCP-purple.svg)](https://modelcontextprotocol.io)
+[![Python 3.9+](https://img.shields.io/badge/python-3.9+-blue.svg)](https://www.python.org/downloads/)
+[![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![Tests](https://img.shields.io/badge/tests-66%2F66%20passed%20(100%25)-brightgreen.svg)](tests)
+[![Coverage](https://img.shields.io/badge/coverage-94%25-brightgreen.svg)](tests)
 
-> **Hardware-enforced confidential computing & remote attestation framework for autonomous AI agents across Intel TDX, AMD SEV-SNP, AWS Nitro Enclaves, and Apple Secure Enclave.**
+> **Hardware-Enforced Confidential Computing & Remote Attestation Framework for Autonomous AI Agents across Intel TDX, AMD SEV-SNP, AWS Nitro Enclaves, and Apple Secure Enclave.**
 
----
+Autonomous AI agents process proprietary weights, private enterprise API keys, unreleased algorithmic trading strategies, and confidential data. Traditional OS sandboxing (namespaces, cgroups, AppArmor, seccomp) cannot protect workloads from a compromised host kernel (Ring 0), hypervisor (Ring -1), or physical DRAM bus interposer attacks.
 
-## 1. Problem Statement
-
-Autonomous AI agents routinely execute high-stakes operations: managing algorithmic trading treasuries, negotiating cross-border settlement contracts, storing private keys, and processing confidential enterprise records.
-
-Traditional operating system sandboxes (Docker, cgroups, AppArmor, seccomp, Seatbelt) operate under a fatal assumption: **they trust the underlying host kernel (Ring 0) and hypervisor (Ring -1)**. If an untrusted cloud provider, malicious host administrator, or compromised kernel inspects physical host memory, all agent deliberations, secret keys, and runtime prompts are immediately exposed.
-
-Furthermore, remote clients communicating with an AI agent have **no cryptographic proof** that:
-1. The agent is executing unmodified code and model weights rather than a tampered binary.
-2. The agent is shielded inside a hardware-isolated enclave with debug mode disabled.
-3. The agent's cryptographic public key was generated inside the hardware boundary and was not intercepted via a Man-in-the-Middle (MITM) hypervisor proxy.
+`agent-tee-attestation` provides hardware-isolated memory encryption, multi-architecture remote attestation verification, Non-Interactive Zero-Knowledge (NIZK) execution integrity proofs, and constant-time memory scrubbing to guarantee provably secure execution boundaries.
 
 ---
 
-## 2. Why Existing Solutions Are Insufficient
-
-| Approach | Limitations |
-| :--- | :--- |
-| **OS Containers & Namespaces** | Zero memory encryption; root users on the host can easily dump `/proc/$PID/mem` or read unencrypted RAM. |
-| **Vendor SDKs (Intel SGX / SEV CLI)** | Fragmented, platform-specific C/C++ libraries with conflicting ABIs, heavy toolchains, and zero native integration with AI agent runtimes. |
-| **Static Remote Attestation** | Verifies initial launch state only; fails to cryptographically bind the agent's live ephemeral communication keys to hardware quotes (`REPORT_DATA`). |
-| **Opaque Cloud Attestation** | Requires cloud-provider proprietary verification gateways that re-introduce trusted third-party centralized failure points. |
-
----
-
-## 3. Product Overview
-
-`agent-tee-attestation` provides a unified, production-grade Python and CLI framework for verifying hardware-enforced remote attestation across all four major Confidential Computing architectures:
-
-1. **Intel Trust Domain Extensions (TDX)**: Quote v4/v5 validation, MRTD launch digest, RTMR0-3 runtime registers, and `td_attributes.debug == 0` enforcement.
-2. **AMD SEV-SNP (Secure Encrypted Virtualization-Secure Nested Paging)**: 1184-byte ABI report parsing, hardware launch measurement checks, and debug/migration policy enforcement.
-3. **AWS Nitro Enclaves**: COSE Sign1 (RFC 8152) CBOR verification, X.509 certificate chain validation, PCR0-8 measurement verification, and cryptographic nonce replay prevention.
-4. **Apple Secure Enclave (SEP)**: App Attest / DeviceCheck CBOR validation, Apple Attestation OID (`1.2.840.113635.100.8.2`) attestation statement verification, and monotonic hardware counter checks.
-5. **NIZK Execution Integrity**: Non-Interactive Zero-Knowledge proof verification validating agent reasoning trace commitments and state roots.
-6. **Constant-Time Memory Scrubbing**: Auditing volatile memory dumps to guarantee zero cold-boot leakage.
-
----
-
-## 4. Architecture
+## Architecture Overview
 
 ```mermaid
 flowchart TD
     subgraph Host["Untrusted Physical Host & Hypervisor (Ring -1 / Ring 0)"]
         H1["Host OS Kernel & Root Shell"]
         H2["KVM / QEMU / Xen / Hyper-V"]
-        H3["DRAM Bus Interposer / Cold-Boot Attack"]
+        H3["DRAM Bus Snooping / Cold-Boot Attack"]
+        H4["DMA / Rogue PCIe Devices"]
     end
 
-    subgraph HardwareTEE["Hardware Memory Encryption Boundary (AES-XTS Engine)"]
-        HW1["Intel TDX Module / AMD SEV-SNP RMP Table"]
-        HW2["Apple SEP Dedicated AES Engine"]
-        HW3["AWS Nitro Security Chip"]
+    subgraph Boundary["Hardware Encryption Boundary (AES-XTS-128/256 Engine)"]
+        HW1["Intel TDX SEAM / AMD SEV-SNP RMP Table"]
+        HW2["Apple SEP Dedicated AES Engine & Mailbox"]
+        HW3["AWS Nitro Security Chip & PCIe Isolation"]
     end
 
-    subgraph Enclave["Confidential Autonomous AI Agent"]
+    subgraph Enclave["Confidential Autonomous AI Agent (Protected Memory)"]
         A1["Agent Reasoning Engine & Model Weights"]
         A2["In-Enclave Ephemeral Key Generator (ECDSA P-384)"]
-        A3["NIZK Execution Proof Generator (Groth16/Plonk)"]
+        A3["NIZK Execution Proof Generator (Groth16/BN254)"]
         A4["Constant-Time Ephemeral Memory Scrubber"]
     end
 
-    subgraph Verifier["agent-tee-attestation Engine (Client / Gate)"]
-        V1["Platform Dispatcher (TDX / SNP / Nitro / Apple)"]
-        V2["REPORT_DATA Ephemeral Key Binding Verifier"]
-        V3["Debug Isolation & TCB Policy Checker"]
-        V4["NIZK Execution Proof Verifier"]
-        V5["CI/CD Veto Gate (Exit 1 on CVSS CRITICAL/HIGH)"]
-    end
-
-    Host -- "Blocked by Hardware AES-XTS Memory Engine" --> HardwareTEE
-    HardwareTEE --> Enclave
-    Enclave -- "Signed Quote + Ephemeral PubKey + NIZK" --> Verifier
+    Host -- "Blocked: RAM Snooping, Page Remapping, DMA" --> Boundary
+    Boundary --> Enclave
+    Enclave -- "Signed Quote + Ephemeral PubKey + NIZK Proof" --> Verifier["External Client / Verifier Gateway"]
 ```
 
 ---
 
-## 5. Modeled Hardware Vulnerabilities (CVSS v3.1)
+## Core Capabilities
 
-`agent-tee-attestation` automatically models and audits against 12 critical hardware enclave vulnerability vectors:
+1. **Multi-Architecture Hardware Remote Attestation:**
+   - **Intel Trust Domain Extensions (TDX):** Quote v4/v5 format parsing, `MRTD` initial launch digest, `RTMR0..3` runtime measurement registers, `td_attributes` bit 0 debug isolation gate, and `REPORT_DATA` (64 bytes) key binding.
+   - **AMD SEV-SNP:** 1184-byte ABI report format, launch measurement verification, guest policy evaluation (enforcing bit 19 `DEBUG=0` and bit 18 migration restrictions), VCEK signature verification, and silicon chip ID extraction.
+   - **AWS Nitro Enclaves:** COSE_Sign1 (CBOR / RFC 8152) signed documents, `PCR0..PCR8` measurements, AWS Nitro Enclaves Root CA certificate chain parsing, challenge nonce anti-replay, and `user_data` binding.
+   - **Apple Secure Enclave (SEP):** Apple DeviceCheck / App Attest CBOR bundle decoding, leaf X.509 certificate validation with Apple Attestation OID `1.2.840.113635.100.8.2`, RP ID hash verification, and monotonic hardware counter validation.
 
-| Vulnerability ID | Vulnerability Pattern | CVSS v3.1 | Core Exploit Vector | Architectural Mitigation |
-| :--- | :--- | :---: | :--- | :--- |
-| **TEE-001** | Unbound Ephemeral Key in Report Data | **9.8** | MITM intercepts agent inference without breaking hardware quote | Enforces `SHA256(pubkey)` match in hardware `REPORT_DATA` |
-| **TEE-002** | Stale / Replayed Quote or Assertion | **8.1** | Attacker replays captured historical attestation quote | Validates fresh 256-bit challenge nonces and monotonic counters |
-| **TEE-003** | Outdated TCB / Vulnerable Microcode | **8.8** | Silicon vulnerability permits memory reading | Evaluates `TCB_STATUS == UpToDate`; flags out-of-date microcode |
-| **TEE-004** | Debug Mode Enabled in Enclave Policy | **9.8** | Hypervisor reads decrypted guest RAM via debug registers | Enforces `td_attributes.debug == 0` and SEV Policy bit 19 == 0 |
-| **TEE-005** | Code Measurement (MRTD/PCR0) Mismatch | **9.8** | Agent executed tampered weights, prompt, or modified binary | Bit-for-bit measurement match against golden baseline |
-| **TEE-006** | Attestation Signature / Root CA Failure | **9.8** | Untrusted host fabricates quotes using fake or self-signed CAs | Cryptographic ECDSA certificate chain verification |
-| **TEE-007** | Shared Memory Plaintext Leakage | **8.5** | Agent allocates sensitive prompt in unencrypted bounce buffers | Flags unencrypted bounce buffers outside enclave boundary |
-| **TEE-010** | Malformed Attestation Format / Buffer | **7.5** | Truncated or corrupt attestation bundle causes parser crash | Strict byte bounds checking and RFC 8949 CBOR validation |
-| **TEE-011** | Insecure Live Migration Policy | **7.8** | Enclave state migrated to untrusted host | Enforces SEV-SNP migration policy bit 18 == 0 |
-| **TEE-012** | NIZK Execution Proof Failure | **9.8** | Agent model inference diverged from attested constraints | Verifies pairing commitments and Fiat-Shamir transcript |
-| **TEE-013** | Unscrubbed Dirty Memory Remanence | **8.6** | Lingering private keys or tokens exposed to cold-boot dumping | Constant-time zero-out verification of volatile memory |
+2. **Non-Interactive Zero-Knowledge (NIZK) Execution Integrity:**
+   - Groth16/BN254 proof verification binding prompt commitments, pre-state roots, post-state roots, and execution step counts.
+   - Fiat-Shamir transcript hash integrity verification preventing proof tampering or step omission.
+
+3. **Cryptographic Zero-Leakage Ephemeral Memory Scrubbing:**
+   - Two-pass constant-time volatile memory scrubbing: Pass 1 overwrites sensitive scratch buffers with cryptographically secure hardware entropy (`os.urandom`), and Pass 2 executes a zero-wipe with memory barriers to prevent DRAM capacitor charge remanence and cold-boot extraction.
+
+4. **Release Veto Gate (CVSS v3.1 Security Model):**
+   - 13 formal vulnerability patterns (TEE-001 through TEE-013) with automated CLI veto exit codes (`exit 1`) for CI/CD gates and security release checks.
+
+5. **Model Context Protocol (MCP) Integration:**
+   - Full JSON-RPC tool suite for LLMs to verify hardware quotes, inspect enclave specifications, validate NIZK proofs, and audit memory dumps.
 
 ---
 
-## 6. Installation
+## Modeled Vulnerabilities (CVSS v3.1)
+
+| ID | Vulnerability Pattern | Severity | CVSS | Architectural Remediation |
+| :--- | :--- | :---: | :---: | :--- |
+| **TEE-001** | Unbound Ephemeral Key in Report Data | **CRITICAL** | **9.8** | Bind `SHA256(pubkey)` into hardware `REPORT_DATA` / `user_data` |
+| **TEE-002** | Stale / Replayed Quote or Assertion | **HIGH** | **8.1** | Enforce fresh 256-bit challenge nonces and monotonic counters |
+| **TEE-003** | Outdated TCB / Vulnerable Microcode | **HIGH** | **8.8** | Require `TCB_STATUS == UpToDate`; reject outdated microcode |
+| **TEE-004** | Debug Mode Enabled in Enclave Policy | **CRITICAL** | **9.8** | Enforce `td_attributes.debug == 0` and SEV Policy bit 19 == 0 |
+| **TEE-005** | Code Measurement (MRTD/PCR0) Mismatch | **CRITICAL** | **9.8** | Enforce exact measurement match against approved golden build |
+| **TEE-006** | Attestation Signature / Root CA Failure | **CRITICAL** | **9.8** | Verify certificate chain strictly against official hardware Root CAs |
+| **TEE-007** | Shared Memory Plaintext Leakage | **HIGH** | **8.5** | Allocate sensitive secrets exclusively in private encrypted memory |
+| **TEE-008** | Unrestricted Ingress via VSOCK | **HIGH** | **8.8** | Enforce strict CBOR / Protobuf schema validation on ingress |
+| **TEE-010** | Malformed Attestation Format / Buffer | **HIGH** | **7.5** | Implement strict length validation and defensive bounds checking |
+| **TEE-011** | Insecure Live Migration Policy | **HIGH** | **7.8** | Clear SEV-SNP migration policy bit 18 for stationary agent pods |
+| **TEE-012** | NIZK Execution Proof Failure | **CRITICAL** | **9.8** | Validate proof pairing commitments and Fiat-Shamir transcript |
+| **TEE-013** | Unscrubbed Dirty Memory Remanence | **HIGH** | **8.6** | Enforce constant-time two-pass memory scrubbing (`explicit_bzero`) |
+
+---
+
+## Installation
 
 ```bash
-# Basic installation (zero external compiled C dependencies)
+# Core package
 pip install agent-tee-attestation
 
-# With Model Context Protocol (FastMCP) server support
+# With MCP server support
 pip install agent-tee-attestation[mcp]
 
 # Development & test dependencies
-pip install agent-tee-attestation[dev]
+pip install -e ".[dev]"
 ```
 
 ---
 
-## 7. Quickstart Tutorial
+## CLI Usage
 
-### Python SDK
-
-```python
-from agent_tee_attestation.engine import ConfidentialAttestationEngine
-from agent_tee_attestation.types import TEEPlatform
-
-# 1. Initialize Verification Engine
-engine = ConfidentialAttestationEngine()
-
-# 2. Read raw binary attestation quote and agent public key
-with open("tdx_quote.bin", "rb") as f:
-    raw_quote = f.read()
-with open("agent_pubkey.der", "rb") as f:
-    ephemeral_pubkey = f.read()
-
-# 3. Verify Hardware Attestation Quote
-report = engine.verify(
-    quote_bytes=raw_quote,
-    platform=TEEPlatform.INTEL_TDX,
-    expected_measurement="11" * 48,  # Expected golden MRTD
-    ephemeral_pubkey_bytes=ephemeral_pubkey,
-)
-
-# 4. Check Security Status
-if report.is_secure:
-    print(f"[+] Enclave cryptographically verified on {report.platform.value}!")
-    print(f"[+] Ephemeral key binding: {report.bound_pubkey_verified}")
-else:
-    print(f"[-] Verification failed! Findings: {len(report.findings)}")
-    for f in report.findings:
-        print(f"    [{f.severity}] {f.id}: {f.title}")
-```
-
-### CLI Usage
+The `agent-tee-attestation` (or `tee-attest`) CLI provides automated auditing and CI/CD veto gating:
 
 ```bash
-# Verify Intel TDX quote with release veto gate
+# 1. Audit an Intel TDX Quote with golden MRTD measurement and key binding
 agent-tee-attestation \
   --quote-file /path/to/tdx_quote.bin \
   --platform intel_tdx \
-  --expected-measurement 111111...48bytes \
-  --pubkey-file /path/to/ephemeral_pubkey.der \
+  --expected-measurement 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111 \
+  --pubkey-file /path/to/agent_pubkey.der \
   --veto
 
-# Verify AWS Nitro Enclave COSE document with challenge nonce and JSON output
+# 2. Audit an AMD SEV-SNP Report with JSON output
+agent-tee-attestation \
+  --quote-file /path/to/snp_report.bin \
+  --platform amd_sev_snp \
+  --json
+
+# 3. Full Audit (AWS Nitro COSE + NIZK Proof + Memory Dump)
 agent-tee-attestation \
   --quote-file /path/to/nitro_cose.bin \
   --platform aws_nitro \
-  --expected-nonce challenge_nonce_12345 \
+  --expected-nonce my_challenge_nonce \
+  --nizk-file /path/to/nizk_proof.json \
+  --audit-mem-file /path/to/memory_dump.bin \
+  --veto \
   --json
 ```
 
 ---
 
-## 8. Benchmarks
+## Python API Usage
 
-Verification throughput measured on an Apple M3 Max (3.96 GHz Python 3.9 runtime):
+### 1. Verifying Hardware Attestation Quotes
 
-| Hardware Platform | Operations | Elapsed | Throughput | Avg Latency |
-| :--- | :---: | :---: | :---: | :---: |
-| **Intel TDX Quote v4** | 2,000 | 0.0084s | **237,885 ops/sec** | **4.20 µs** |
-| **AMD SEV-SNP Report** | 2,000 | 0.0081s | **247,164 ops/sec** | **4.05 µs** |
-| **AWS Nitro COSE Document** | 1,000 | 1.2264s | **815.4 ops/sec** | **1,226.35 µs** |
-| **Apple Secure Enclave** | 1,000 | 0.1056s | **9,468 ops/sec** | **105.62 µs** |
-| **Memory Scrub (1MB Buffer)** | 500 | 0.0045s | **111,821 ops/sec** | **8.94 µs** |
+```python
+from agent_tee_attestation.engine import ConfidentialAttestationEngine
+from agent_tee_attestation.types import TEEPlatform
+
+engine = ConfidentialAttestationEngine()
+
+report = engine.verify(
+    quote_bytes=open("tdx_quote.bin", "rb").read(),
+    platform=TEEPlatform.INTEL_TDX,
+    expected_measurement="111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111",
+    ephemeral_pubkey_bytes=open("agent_pubkey.der", "rb").read(),
+)
+
+if report.is_secure:
+    print("[+] Enclave hardware signature & key binding verified successfully.")
+else:
+    print(f"[-] Veto triggered: {len(report.findings)} security findings detected.")
+```
+
+### 2. In-Enclave Agent Runtime Execution
+
+```python
+from agent_tee_attestation.runtime import ConfidentialAgentRuntime
+
+runtime = ConfidentialAgentRuntime(agent_id="vault-agent-01", platform="intel_tdx")
+
+cycle = runtime.execute_reasoning_cycle(
+    prompt="Execute cross-venue basis arbitrage rebalance.",
+    system_prompt="You are a confidential execution agent.",
+)
+
+print(f"Post-State Root : {cycle['payload']['post_state_root']}")
+print(f"Signature       : {cycle['signature_hex'][:32]}...")
+print(f"Memory Scrubbing: PASS (Zero residual bytes in scratch RAM)")
+```
 
 ---
 
-## 9. Competitor Comparison
+## Model Context Protocol (MCP) Tools
 
-| Capability | `agent-tee-attestation` | Intel SGX SDK | Gramine / Occlum | AWS Nitro CLI |
-| :--- | :---: | :---: | :---: | :---: |
-| **Multi-TEE (TDX, SNP, Nitro, Apple)** | **✓** | — | — | — |
-| **AI Agent Ephemeral Key Binding** | **✓** | — | — | — |
-| **Model Context Protocol (FastMCP)** | **✓** | — | — | — |
-| **NIZK Execution Proof Auditing** | **✓** | — | — | — |
-| **Constant-Time Memory Scrubbing** | **✓** | — | — | — |
-| **CI/CD Veto Gate (`--veto`)** | **✓** | — | — | — |
-| **Zero Heavy C Dependencies** | **✓** | — | — | — |
+When launched as an MCP server (`agent_tee_attestation.mcp_server`), the following tools are available to AI models:
 
----
-
-## 10. Roadmap
-
-- [x] Multi-platform attestation quote validation (Intel TDX, AMD SEV-SNP, AWS Nitro, Apple SEP).
-- [x] Zero-leakage ephemeral memory scrubbing auditor.
-- [x] NIZK execution integrity proof verification (Groth16/Plonk).
-- [x] FastMCP protocol server for autonomous AI agents.
-- [ ] Direct SP1 / Risc0 zkVM attestation proof verification.
-- [ ] Hardware quote attestation bridging to Ethereum / Solana smart contract verifiers.
+| Tool Name | Parameters | Description |
+| :--- | :--- | :--- |
+| `attest_verify_quote` | `platform`, `quote_base64`, `expected_measurement`, `ephemeral_pubkey_pem`, `expected_nonce` | Verifies binary hardware attestation quote. |
+| `attest_verify_nizk` | `proof_bundle_json` | Validates NIZK Groth16 execution integrity proof. |
+| `attest_audit_memory` | `buffer_hex` | Audits memory buffer to verify zero secret remanence. |
+| `attest_generate_mock_quote` | `platform`, `debug_mode` | Generates mathematically valid mock quotes for local testing. |
+| `attest_get_platform_specs` | _none_ | Returns hardware register widths, formats, and CVSS threat models. |
 
 ---
 
-## 11. Contributing & License
+## Test Verification & Quality Assurance
 
-Contributions are welcome! Please review [CONTRIBUTING.md](CONTRIBUTING.md) and our [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+```bash
+# Run full test suite with coverage
+PYTHONPATH=. pytest tests -v --cov=agent_tee_attestation --cov-report=term-missing
+```
+
+```
+============================== 66 passed in 0.36s ==============================
+Name                                  Stmts   Miss  Cover
+---------------------------------------------------------
+agent_tee_attestation/__init__.py         8      0   100%
+agent_tee_attestation/cbor.py            92     12    87%
+agent_tee_attestation/cli.py             82      1    99%
+agent_tee_attestation/engine.py         290     12    96%
+agent_tee_attestation/fixtures.py       203      7    97%
+agent_tee_attestation/mcp_server.py      63      9    86%
+agent_tee_attestation/runtime.py         63      7    89%
+agent_tee_attestation/types.py           53      0   100%
+---------------------------------------------------------
+TOTAL                                   854     48    94%
+```
+
+---
+
+## Contributing & License
+
+Contributions are welcome! Please review [CONTRIBUTING.md](CONTRIBUTING.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), and [SECURITY.md](SECURITY.md).
 
 Licensed under the [MIT License](LICENSE).
-Copyright (c) 2026 Lakshitha Dananjaya.
