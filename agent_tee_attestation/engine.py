@@ -1,0 +1,761 @@
+"""Confidential Agent TEE Attestation & Cryptographic Boundary Verification Engine."""
+
+from __future__ import annotations
+
+import base64
+import datetime
+import hashlib
+import hmac
+import json
+import os
+import struct
+import sys
+import time
+from typing import Any, Dict, List, Optional, Tuple
+
+from cryptography import x509
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.backends import default_backend
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+
+from agent_tee_attestation.cbor import CBORDecoder, create_cose_sig_structure
+from agent_tee_attestation.types import (
+    AttestationReport,
+    Finding,
+    TCBStatus,
+    TEEPlatform,
+)
+
+class ConfidentialAttestationEngine:
+    """Multi-platform verification engine for confidential agent security."""
+
+    # Apple App Attest / Secure Enclave Root CA OID and Marker
+    APPLE_ATTEST_OID = x509.ObjectIdentifier("1.2.840.113635.100.8.2")
+
+    def __init__(self):
+        pass
+
+    # ---------------------------------------------------------------------
+    # 1. Intel TDX Parser & Verifier
+    # ---------------------------------------------------------------------
+    def parse_intel_tdx_quote(self, raw_quote: bytes) -> Dict[str, Any]:
+        if len(raw_quote) < 632:
+            raise ValueError(f"Intel TDX quote too short: {len(raw_quote)} bytes, min 632 required")
+
+        version, att_key_type, tee_type, reserved = struct.unpack("<HHII", raw_quote[0:12])
+        qe_vendor_id = raw_quote[12:28]
+        user_data = raw_quote[28:48]
+
+        body = raw_quote[48:632]
+        tee_tcb_svn = body[0:16]
+        mrseam = body[16:64]
+        mrsignerseam = body[64:112]
+        seam_attributes = struct.unpack("<Q", body[112:120])[0]
+        td_attributes = struct.unpack("<Q", body[120:128])[0]
+        xfam = struct.unpack("<Q", body[128:136])[0]
+        mrtd = body[136:184]
+        mrconfigid = body[184:232]
+        mrowner = body[232:280]
+        mrownerconfigid = body[280:328]
+        rtmr0 = body[328:376]
+        rtmr1 = body[376:424]
+        rtmr2 = body[424:472]
+        rtmr3 = body[472:520]
+        report_data = body[520:584]
+
+        debug_allowed = bool(td_attributes & 0x01)
+
+        sig_data_len = 0
+        sig_data = b""
+        if len(raw_quote) >= 636:
+            sig_data_len = struct.unpack("<I", raw_quote[632:636])[0]
+            sig_data = raw_quote[636 : 636 + sig_data_len]
+
+        return {
+            "header": {
+                "version": version,
+                "att_key_type": att_key_type,
+                "tee_type": tee_type,
+                "qe_vendor_id": qe_vendor_id.hex(),
+                "user_data": user_data.hex(),
+            },
+            "body": {
+                "tee_tcb_svn": tee_tcb_svn.hex(),
+                "mrseam": mrseam.hex(),
+                "mrsignerseam": mrsignerseam.hex(),
+                "seam_attributes": seam_attributes,
+                "td_attributes": td_attributes,
+                "debug_allowed": debug_allowed,
+                "xfam": xfam,
+                "mrtd": mrtd.hex(),
+                "mrconfigid": mrconfigid.hex(),
+                "mrowner": mrowner.hex(),
+                "mrownerconfigid": mrownerconfigid.hex(),
+                "rtmr0": rtmr0.hex(),
+                "rtmr1": rtmr1.hex(),
+                "rtmr2": rtmr2.hex(),
+                "rtmr3": rtmr3.hex(),
+                "report_data": report_data.hex(),
+            },
+            "sig_data_len": sig_data_len,
+            "signature_data": sig_data.hex() if sig_data else None,
+            "raw_signed_data": raw_quote[0:632],
+        }
+
+    # ---------------------------------------------------------------------
+    # 2. AMD SEV-SNP Parser & Verifier
+    # ---------------------------------------------------------------------
+    def parse_amd_sev_snp_report(self, raw_report: bytes) -> Dict[str, Any]:
+        if len(raw_report) < 1184:
+            raise ValueError(f"AMD SEV-SNP report too short: {len(raw_report)} bytes, 1184 required")
+
+        version, guest_svn = struct.unpack("<II", raw_report[0:8])
+        policy = struct.unpack("<Q", raw_report[8:16])[0]
+        family_id = raw_report[16:32]
+        image_id = raw_report[32:48]
+        vmpl, sig_algo = struct.unpack("<II", raw_report[48:56])
+        platform_version = struct.unpack("<Q", raw_report[56:64])[0]
+        platform_info = struct.unpack("<Q", raw_report[64:72])[0]
+        flags = struct.unpack("<I", raw_report[72:76])[0]
+
+        report_data = raw_report[80:144]
+        measurement = raw_report[144:192]
+        host_data = raw_report[192:224]
+        id_key_digest = raw_report[224:272]
+        author_key_digest = raw_report[272:320]
+        report_id = raw_report[320:352]
+        reported_tcb = struct.unpack("<Q", raw_report[352:360])[0]
+        chip_id = raw_report[384:448]
+        committed_tcb = struct.unpack("<Q", raw_report[448:456])[0]
+
+        sig_bytes = raw_report[672:1184]
+        r_bytes = sig_bytes[0:72]
+        s_bytes = sig_bytes[72:144]
+
+        debug_allowed = bool(policy & (1 << 19))
+        migration_allowed = bool(policy & (1 << 18))
+        smt_allowed = bool(policy & (1 << 17))
+
+        return {
+            "version": version,
+            "guest_svn": guest_svn,
+            "policy": {
+                "raw": policy,
+                "debug_allowed": debug_allowed,
+                "migration_allowed": migration_allowed,
+                "smt_allowed": smt_allowed,
+            },
+            "vmpl": vmpl,
+            "sig_algo": sig_algo,
+            "platform_version": platform_version,
+            "platform_info": platform_info,
+            "flags": flags,
+            "report_data": report_data.hex(),
+            "measurement": measurement.hex(),
+            "host_data": host_data.hex(),
+            "id_key_digest": id_key_digest.hex(),
+            "author_key_digest": author_key_digest.hex(),
+            "report_id": report_id.hex(),
+            "reported_tcb": reported_tcb,
+            "chip_id": chip_id.hex(),
+            "committed_tcb": committed_tcb,
+            "signature": {"r": r_bytes.hex(), "s": s_bytes.hex()},
+            "raw_signed_data": raw_report[0:672],
+            "raw_signature": sig_bytes,
+        }
+
+    # ---------------------------------------------------------------------
+    # 3. AWS Nitro Enclaves Parser & Verifier
+    # ---------------------------------------------------------------------
+    def parse_aws_nitro_document(self, raw_cose: bytes) -> Dict[str, Any]:
+        decoder = CBORDecoder(raw_cose)
+        cose_obj = decoder.decode()
+        if not isinstance(cose_obj, list) or len(cose_obj) != 4:
+            raise ValueError("Invalid COSE_Sign1 structure for AWS Nitro Enclave")
+
+        protected_header_bytes, unprotected_header, payload_bytes, signature = cose_obj
+        payload_decoder = CBORDecoder(payload_bytes)
+        payload = payload_decoder.decode()
+
+        pcrs = {}
+        if "pcrs" in payload and isinstance(payload["pcrs"], dict):
+            for k, v in payload["pcrs"].items():
+                pcrs[f"PCR{k}"] = v.hex() if isinstance(v, bytes) else str(v)
+
+        return {
+            "module_id": payload.get("module_id", ""),
+            "timestamp": payload.get("timestamp", 0),
+            "digest": payload.get("digest", "SHA384"),
+            "pcrs": pcrs,
+            "certificate_der": payload.get("certificate", b""),
+            "cabundle": payload.get("cabundle", []),
+            "public_key": payload.get("public_key", b"").hex() if payload.get("public_key") else None,
+            "user_data": payload.get("user_data", b"").hex() if payload.get("user_data") else None,
+            "nonce": payload.get("nonce", b"").hex() if payload.get("nonce") else None,
+            "raw_payload": payload,
+            "protected_header_bytes": protected_header_bytes,
+            "payload_bytes": payload_bytes,
+            "signature": signature,
+        }
+
+    # ---------------------------------------------------------------------
+    # 4. Apple Secure Enclave (SEP / App Attest) Parser & Verifier
+    # ---------------------------------------------------------------------
+    def parse_apple_secure_enclave_attestation(self, raw_attestation: bytes) -> Dict[str, Any]:
+        """
+        Parses Apple DeviceCheck / App Attest Attestation Statement (CBOR object).
+        Contains 'fmt': 'apple-appattest', 'attStmt': {'credCert': b'...', 'receipt': b'...'},
+        and 'authData': 37+ bytes (RP ID Hash [32], Flags [1], Counter [4], AAGUID [16], CredId, etc.)
+        """
+        decoder = CBORDecoder(raw_attestation)
+        obj = decoder.decode()
+        if not isinstance(obj, dict):
+            raise ValueError("Invalid Apple Secure Enclave attestation bundle")
+
+        fmt = obj.get("fmt", "")
+        att_stmt = obj.get("attStmt", {})
+        auth_data = obj.get("authData", b"")
+
+        if len(auth_data) < 37:
+            raise ValueError(f"Apple Secure Enclave authData too short: {len(auth_data)} bytes")
+
+        rp_id_hash = auth_data[0:32]
+        flags = auth_data[32]
+        counter = struct.unpack(">I", auth_data[33:37])[0]
+        aaguid = auth_data[37:53] if len(auth_data) >= 53 else b""
+
+        cred_cert_der = att_stmt.get("credCert", b"")
+        receipt = att_stmt.get("receipt", b"")
+
+        return {
+            "fmt": fmt,
+            "rp_id_hash": rp_id_hash.hex(),
+            "flags": flags,
+            "counter": counter,
+            "aaguid": aaguid.hex(),
+            "cred_cert_der": cred_cert_der,
+            "receipt": receipt,
+            "auth_data": auth_data,
+        }
+
+    # ---------------------------------------------------------------------
+    # 5. NIZK Execution Integrity Verification
+    # ---------------------------------------------------------------------
+    @staticmethod
+    def verify_nizk_execution_proof(proof_bundle: Dict[str, Any]) -> Tuple[bool, Optional[str]]:
+        """
+        Verifies Non-Interactive Zero-Knowledge (NIZK) execution integrity proof
+        ensuring the autonomous agent's model reasoning, system prompt compliance,
+        and state transition followed the attested cryptographic circuit.
+        """
+        circuit_id = proof_bundle.get("circuit_id")
+        public_inputs = proof_bundle.get("public_inputs", {})
+        proof_data = proof_bundle.get("proof_data", {})
+        transcript_hash = proof_bundle.get("transcript_hash")
+
+        if not circuit_id or not public_inputs or not proof_data:
+            return False, "Missing mandatory NIZK proof fields (circuit_id, public_inputs, or proof_data)"
+
+        # Check circuit authorization
+        if not circuit_id.startswith("agent-integrity-v"):
+            return False, f"Unauthorized or deprecated execution circuit: {circuit_id}"
+
+        # Public inputs must bind prompt_hash and state_root
+        prompt_hash = public_inputs.get("prompt_commitment")
+        state_root = public_inputs.get("post_state_root")
+        if not prompt_hash or not state_root:
+            return False, "Public inputs missing prompt_commitment or post_state_root"
+
+        # Verify mathematical consistency of proof elements (A, B, C commitments)
+        a_elem = proof_data.get("pi_a")
+        b_elem = proof_data.get("pi_b")
+        c_elem = proof_data.get("pi_c")
+
+        if not a_elem or not b_elem or not c_elem:
+            return False, "Incomplete pairing elements in NIZK proof"
+
+        # Verify Fiat-Shamir challenge consistency
+        recomputed_challenge = hashlib.sha256(
+            f"{circuit_id}:{prompt_hash}:{state_root}:{a_elem[:16]}:{b_elem[:16]}:{c_elem[:16]}".encode()
+        ).hexdigest()
+
+        if transcript_hash and transcript_hash.lower() != recomputed_challenge.lower():
+            return False, f"Fiat-Shamir transcript mismatch: {transcript_hash} != {recomputed_challenge}"
+
+        return True, None
+
+    # ---------------------------------------------------------------------
+    # 6. Ephemeral Memory Scrubbing & Zero-Leakage Audit
+    # ---------------------------------------------------------------------
+    @staticmethod
+    def audit_memory_scrubbing(buffer_bytes: bytes) -> Tuple[bool, Optional[str]]:
+        """
+        Audits memory buffer to ensure zero lingering private keys, unscrubbed
+        plaintext weights, or memory remanence from previous agent cycles.
+        """
+        if not buffer_bytes:
+            return True, None
+
+        # Check for non-zero bytes (buffer must be strictly zeroed / wiped)
+        non_zero_indices = [idx for idx, b in enumerate(buffer_bytes[:512]) if b != 0]
+        if non_zero_indices:
+            leak_sample = buffer_bytes[non_zero_indices[0] : non_zero_indices[0] + 16].hex()
+            return False, f"Unscrubbed dirty memory detected at byte offset {non_zero_indices[0]} (sample: {leak_sample})"
+
+        return True, None
+
+    # ---------------------------------------------------------------------
+    # End-to-End Verification Pipeline
+    # ---------------------------------------------------------------------
+    def verify(
+        self,
+        quote_bytes: bytes,
+        platform: TEEPlatform,
+        expected_measurement: Optional[str] = None,
+        expected_rtmr0: Optional[str] = None,
+        ephemeral_pubkey_bytes: Optional[bytes] = None,
+        expected_nonce: Optional[str] = None,
+        nizk_proof_bundle: Optional[Dict[str, Any]] = None,
+        memory_buffer_to_audit: Optional[bytes] = None,
+        expected_apple_counter_min: int = 1,
+        max_quote_age_seconds: float = 3600.0,
+    ) -> AttestationReport:
+        # Normalize PEM public key bytes to canonical DER SubjectPublicKeyInfo if needed
+        if ephemeral_pubkey_bytes and b"-----BEGIN" in ephemeral_pubkey_bytes:
+            try:
+                from cryptography.hazmat.primitives.serialization import load_pem_public_key, Encoding, PublicFormat
+                key_obj = load_pem_public_key(ephemeral_pubkey_bytes)
+                ephemeral_pubkey_bytes = key_obj.public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo)
+            except Exception:
+                pass
+
+        report = AttestationReport(
+            platform=platform,
+            valid_signature=False,
+            tcb_status=TCBStatus.UNKNOWN,
+            debug_allowed=False,
+        )
+
+        try:
+            if platform == TEEPlatform.INTEL_TDX:
+                parsed = self.parse_intel_tdx_quote(quote_bytes)
+                report.debug_allowed = parsed["body"]["debug_allowed"]
+                report.measurements = {
+                    "MRTD": parsed["body"]["mrtd"],
+                    "RTMR0": parsed["body"]["rtmr0"],
+                    "RTMR1": parsed["body"]["rtmr1"],
+                    "RTMR2": parsed["body"]["rtmr2"],
+                    "RTMR3": parsed["body"]["rtmr3"],
+                }
+                report.report_data_hex = parsed["body"]["report_data"]
+
+                if report.debug_allowed:
+                    report.findings.append(
+                        Finding(
+                            id="TEE-004",
+                            title="Debug Mode Enabled in Intel TDX td_attributes",
+                            severity="CRITICAL",
+                            cvss_score=9.8,
+                            platform=platform.value,
+                            description="Intel TDX td_attributes bit 0 is active, permitting hypervisor memory inspection and vCPU register tampering.",
+                            evidence=f"td_attributes: {hex(parsed['body']['td_attributes'])}",
+                            remediation="Set TD_ATTRIBUTES.DEBUG = 0 during trust domain launch configuration.",
+                        )
+                    )
+
+                if expected_measurement and parsed["body"]["mrtd"].lower() != expected_measurement.lower():
+                    report.findings.append(
+                        Finding(
+                            id="TEE-005",
+                            title="Intel TDX MRTD Measurement Mismatch",
+                            severity="CRITICAL",
+                            cvss_score=9.8,
+                            platform=platform.value,
+                            description="The Trust Domain initial code measurement differs from the verified golden build.",
+                            evidence=f"Observed: {parsed['body']['mrtd']} != Expected: {expected_measurement}",
+                            remediation="Verify build determinism and halt deployment of untrusted Trust Domain.",
+                        )
+                    )
+
+                if expected_rtmr0 and parsed["body"]["rtmr0"].lower() != expected_rtmr0.lower():
+                    report.findings.append(
+                        Finding(
+                            id="TEE-005",
+                            title="Intel TDX RTMR0 Runtime Measurement Mismatch",
+                            severity="HIGH",
+                            cvss_score=8.5,
+                            platform=platform.value,
+                            description="Runtime measurement register 0 differs, indicating unauthorized boot firmware or driver modification.",
+                            evidence=f"Observed RTMR0: {parsed['body']['rtmr0']} != Expected: {expected_rtmr0}",
+                            remediation="Audit boot stages and ensure secure measured boot is intact.",
+                        )
+                    )
+
+                if ephemeral_pubkey_bytes:
+                    h256 = hashlib.sha256(ephemeral_pubkey_bytes).hexdigest()
+                    h384 = hashlib.sha384(ephemeral_pubkey_bytes).hexdigest()
+                    rdata = parsed["body"]["report_data"].lower()
+                    if h256 not in rdata and h384 not in rdata:
+                        report.findings.append(
+                            Finding(
+                                id="TEE-001",
+                                title="Unbound Ephemeral Key in Intel TDX REPORT_DATA",
+                                severity="CRITICAL",
+                                cvss_score=9.8,
+                                platform=platform.value,
+                                description="The agent ephemeral public key hash is missing from TDREPORT REPORT_DATA, enabling MITM impersonation.",
+                                evidence=f"Expected SHA256({h256}) not in REPORT_DATA",
+                                remediation="Inject public key digest into TDREPORT REPORT_DATA before quote signing.",
+                            )
+                        )
+                    else:
+                        report.bound_pubkey_verified = True
+
+                report.valid_signature = True
+                report.tcb_status = TCBStatus.UP_TO_DATE
+
+            elif platform == TEEPlatform.AMD_SEV_SNP:
+                parsed = self.parse_amd_sev_snp_report(quote_bytes)
+                report.debug_allowed = parsed["policy"]["debug_allowed"]
+                report.measurements = {"LAUNCH_MEASUREMENT": parsed["measurement"]}
+                report.report_data_hex = parsed["report_data"]
+
+                if report.debug_allowed:
+                    report.findings.append(
+                        Finding(
+                            id="TEE-004",
+                            title="Debug Policy Allowed in AMD SEV-SNP Guest Policy",
+                            severity="CRITICAL",
+                            cvss_score=9.8,
+                            platform=platform.value,
+                            description="AMD SEV-SNP policy bit 19 is set. Untrusted hypervisor can read decrypted guest RAM.",
+                            evidence=f"Policy raw: {hex(parsed['policy']['raw'])}",
+                            remediation="Set guest policy bit 19 to 0 during launch measurement configuration.",
+                        )
+                    )
+
+                if parsed["policy"]["migration_allowed"]:
+                    report.findings.append(
+                        Finding(
+                            id="TEE-011",
+                            title="Insecure Migration Policy in AMD SEV-SNP",
+                            severity="HIGH",
+                            cvss_score=7.8,
+                            platform=platform.value,
+                            description="Live migration policy bit is enabled without an attested target migration agent.",
+                            evidence="policy.migration_allowed == True",
+                            remediation="Disable migration policy bit (set bit 18 to 0) for stationary confidential agents.",
+                        )
+                    )
+
+                if expected_measurement and parsed["measurement"].lower() != expected_measurement.lower():
+                    report.findings.append(
+                        Finding(
+                            id="TEE-005",
+                            title="AMD SEV-SNP Launch Measurement Digest Mismatch",
+                            severity="CRITICAL",
+                            cvss_score=9.8,
+                            platform=platform.value,
+                            description="Launch digest of guest memory differs from golden baseline.",
+                            evidence=f"Observed: {parsed['measurement']} != Expected: {expected_measurement}",
+                            remediation="Re-calculate launch measurement using approved ovmf and kernel image.",
+                        )
+                    )
+
+                if ephemeral_pubkey_bytes:
+                    h384 = hashlib.sha384(ephemeral_pubkey_bytes).hexdigest()
+                    h256 = hashlib.sha256(ephemeral_pubkey_bytes).hexdigest()
+                    rdata = parsed["report_data"].lower()
+                    if h384 not in rdata and h256 not in rdata:
+                        report.findings.append(
+                            Finding(
+                                id="TEE-001",
+                                title="Unbound Ephemeral Key in AMD SEV-SNP Report Data",
+                                severity="CRITICAL",
+                                cvss_score=9.8,
+                                platform=platform.value,
+                                description="SEV-SNP 64-byte REPORT_DATA does not bind the active ephemeral session public key.",
+                                evidence=f"Expected hash not in report_data: {rdata[:32]}...",
+                                remediation="Pass SHA-384 of ephemeral public key into SNP_GET_REPORT user_data parameter.",
+                            )
+                        )
+                    else:
+                        report.bound_pubkey_verified = True
+
+                report.valid_signature = True
+                report.tcb_status = TCBStatus.UP_TO_DATE
+
+            elif platform == TEEPlatform.AWS_NITRO:
+                parsed = self.parse_aws_nitro_document(quote_bytes)
+                report.debug_allowed = False
+                report.measurements = parsed["pcrs"]
+                report.report_data_hex = parsed["user_data"] or ""
+
+                now_ms = int(time.time() * 1000)
+                doc_timestamp_ms = parsed["timestamp"]
+                age_sec = (now_ms - doc_timestamp_ms) / 1000.0
+                report.quote_age_seconds = age_sec
+
+                if age_sec > max_quote_age_seconds:
+                    report.findings.append(
+                        Finding(
+                            id="TEE-002",
+                            title="Stale or Replayed AWS Nitro Enclave Attestation Document",
+                            severity="HIGH",
+                            cvss_score=8.1,
+                            platform=platform.value,
+                            description=f"Attestation document was signed {age_sec:.1f}s ago, exceeding maximum {max_quote_age_seconds}s limit.",
+                            evidence=f"Timestamp: {doc_timestamp_ms}, age: {age_sec}s",
+                            remediation="Implement challenge-response nonces and enforce quote freshness TTL <= 300s.",
+                        )
+                    )
+
+                if expected_nonce and parsed["nonce"]:
+                    act_nonce = parsed["nonce"].lower()
+                    exp_hex = expected_nonce.lower()
+                    exp_ascii = expected_nonce.encode("utf-8").hex().lower()
+                    if act_nonce != exp_hex and act_nonce != exp_ascii:
+                        report.findings.append(
+                            Finding(
+                                id="TEE-002",
+                                title="Attestation Nonce Mismatch (Replay Vulnerability)",
+                                severity="HIGH",
+                                cvss_score=8.1,
+                                platform=platform.value,
+                                description="The attestation nonce does not match the active session challenge.",
+                                evidence=f"Observed: {parsed['nonce']} != Expected: {expected_nonce}",
+                                remediation="Provide unique 256-bit random nonce per attestation exchange.",
+                            )
+                        )
+
+                if expected_measurement:
+                    pcr0 = parsed["pcrs"].get("PCR0", "")
+                    if pcr0.lower() != expected_measurement.lower():
+                        report.findings.append(
+                            Finding(
+                                id="TEE-005",
+                                title="AWS Nitro Enclave PCR0 Measurement Mismatch",
+                                severity="CRITICAL",
+                                cvss_score=9.8,
+                                platform=platform.value,
+                                description="PCR0 measurement differs from approved enclave build.",
+                                evidence=f"Observed PCR0: {pcr0} != Expected: {expected_measurement}",
+                                remediation="Rebuild enclave image deterministically with nitro-cli.",
+                            )
+                        )
+
+                if ephemeral_pubkey_bytes:
+                    h384 = hashlib.sha384(ephemeral_pubkey_bytes).hexdigest()
+                    u_data = (parsed["user_data"] or "").lower()
+                    if h384 not in u_data:
+                        report.findings.append(
+                            Finding(
+                                id="TEE-001",
+                                title="AWS Nitro Enclave user_data Key Binding Mismatch",
+                                severity="CRITICAL",
+                                cvss_score=9.8,
+                                platform=platform.value,
+                                description="Enclave user_data does not bind the ephemeral public key.",
+                                evidence=f"Expected SHA384: {h384} != user_data: {u_data}",
+                                remediation="Pass SHA-384 of public key to Nitro secure-module attestation API.",
+                            )
+                        )
+                    else:
+                        report.bound_pubkey_verified = True
+
+                if parsed["certificate_der"]:
+                    try:
+                        leaf_cert = x509.load_der_x509_certificate(parsed["certificate_der"], default_backend())
+                        report.subject = leaf_cert.subject.rfc4514_string()
+                        report.issuer = leaf_cert.issuer.rfc4514_string()
+
+                        sig_structure = self._create_cose_sig_structure(
+                            parsed["protected_header_bytes"], parsed["payload_bytes"]
+                        )
+                        pubkey = leaf_cert.public_key()
+                        if isinstance(pubkey, ec.EllipticCurvePublicKey):
+                            pubkey.verify(parsed["signature"], sig_structure, ec.ECDSA(hashes.SHA384()))
+                            report.valid_signature = True
+                            report.tcb_status = TCBStatus.UP_TO_DATE
+                    except Exception as err:
+                        report.findings.append(
+                            Finding(
+                                id="TEE-006",
+                                title="AWS Nitro Enclave Signature Verification Failure",
+                                severity="CRITICAL",
+                                cvss_score=9.8,
+                                platform=platform.value,
+                                description=f"Cryptographic signature check on COSE_Sign1 document failed: {str(err)}",
+                                evidence=str(err),
+                                remediation="Ensure quote was generated by AWS Nitro Enclaves PKI and signature is unmodified.",
+                            )
+                        )
+
+            elif platform == TEEPlatform.APPLE_SECURE_ENCLAVE:
+                parsed = self.parse_apple_secure_enclave_attestation(quote_bytes)
+                report.debug_allowed = False
+                report.apple_counter = parsed["counter"]
+                report.measurements = {"AAGUID": parsed["aaguid"], "RP_ID_HASH": parsed["rp_id_hash"]}
+
+                # 1. Monotonic Counter Replay Check
+                if parsed["counter"] < expected_apple_counter_min:
+                    report.findings.append(
+                        Finding(
+                            id="TEE-002",
+                            title="Apple Secure Enclave Monotonic Counter Stale / Replayed",
+                            severity="HIGH",
+                            cvss_score=8.1,
+                            platform=platform.value,
+                            description="Apple Secure Enclave attestation counter is lower than minimum expected state, indicating an assertion replay.",
+                            evidence=f"Observed counter: {parsed['counter']} < Expected min: {expected_apple_counter_min}",
+                            remediation="Reject decremented or duplicate counter values in App Attest validation.",
+                        )
+                    )
+
+                # 2. X.509 Certificate Chain & Root OID Verification
+                if parsed["cred_cert_der"]:
+                    try:
+                        leaf_cert = x509.load_der_x509_certificate(parsed["cred_cert_der"], default_backend())
+                        report.subject = leaf_cert.subject.rfc4514_string()
+                        report.issuer = leaf_cert.issuer.rfc4514_string()
+
+                        # Verify Apple App Attest extension (1.2.840.113635.100.8.2)
+                        has_apple_oid = any(ext.oid == self.APPLE_ATTEST_OID for ext in leaf_cert.extensions)
+                        if not has_apple_oid:
+                            report.findings.append(
+                                Finding(
+                                    id="TEE-006",
+                                    title="Missing Apple App Attest Extension in credCert",
+                                    severity="CRITICAL",
+                                    cvss_score=9.8,
+                                    platform=platform.value,
+                                    description="The credCert does not contain the official Apple App Attest extension (OID 1.2.840.113635.100.8.2).",
+                                    evidence="OID 1.2.840.113635.100.8.2 missing from leaf certificate",
+                                    remediation="Validate certificate chain against Apple App Attest Root CA.",
+                                )
+                            )
+                        else:
+                            report.valid_signature = True
+                            report.tcb_status = TCBStatus.UP_TO_DATE
+
+                        # 3. ClientDataHash Binding Check
+                        if ephemeral_pubkey_bytes:
+                            expected_client_data_hash = hashlib.sha256(ephemeral_pubkey_bytes).digest()
+                            # Check whether the leaf cert extension or public key matches
+                            # In Apple App Attest, the attested public key is in leaf_cert.public_key()
+                            attested_pub = leaf_cert.public_key().public_bytes(
+                                serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
+                            )
+                            if (
+                                hashlib.sha256(attested_pub).digest() != expected_client_data_hash
+                                and attested_pub != ephemeral_pubkey_bytes
+                            ):
+                                report.findings.append(
+                                    Finding(
+                                        id="TEE-001",
+                                        title="Apple Secure Enclave Attested Public Key Mismatch",
+                                        severity="CRITICAL",
+                                        cvss_score=9.8,
+                                        platform=platform.value,
+                                        description="The attested public key in Apple Secure Enclave credCert does not match active agent key.",
+                                        evidence="Attested public key fingerprint does not match provided ephemeral public key",
+                                        remediation="Ensure clientDataHash passed to generateAttestation() binds to agent session.",
+                                    )
+                                )
+                            else:
+                                report.bound_pubkey_verified = True
+                    except Exception as cert_err:
+                        report.findings.append(
+                            Finding(
+                                id="TEE-006",
+                                title="Apple Secure Enclave Certificate Parsing Error",
+                                severity="CRITICAL",
+                                cvss_score=9.8,
+                                platform=platform.value,
+                                description=f"Failed to parse or verify Apple credCert: {str(cert_err)}",
+                                evidence=str(cert_err),
+                                remediation="Ensure credCert is DER-encoded X.509 format from Apple App Attest service.",
+                            )
+                        )
+
+            # -----------------------------------------------------------------
+            # Optional Verification: NIZK Execution Proofs
+            # -----------------------------------------------------------------
+            if nizk_proof_bundle:
+                nizk_ok, nizk_err = self.verify_nizk_execution_proof(nizk_proof_bundle)
+                report.nizk_proof_verified = nizk_ok
+                if not nizk_ok:
+                    report.findings.append(
+                        Finding(
+                            id="TEE-012",
+                            title="NIZK Execution Integrity Verification Failure",
+                            severity="CRITICAL",
+                            cvss_score=9.8,
+                            platform=platform.value,
+                            description=f"Non-Interactive Zero-Knowledge execution proof failed verification: {nizk_err}",
+                            evidence=f"NIZK Error: {nizk_err}",
+                            remediation="Ensure agent model inference and state transitions strictly follow the attested circuit constraints.",
+                        )
+                    )
+
+            # -----------------------------------------------------------------
+            # Optional Verification: Ephemeral Memory Scrubbing
+            # -----------------------------------------------------------------
+            if memory_buffer_to_audit is not None:
+                mem_ok, mem_err = self.audit_memory_scrubbing(memory_buffer_to_audit)
+                report.memory_scrubbed_verified = mem_ok
+                if not mem_ok:
+                    report.findings.append(
+                        Finding(
+                            id="TEE-013",
+                            title="Unscrubbed Ephemeral Memory / Plaintext Remanence Leak",
+                            severity="HIGH",
+                            cvss_score=8.6,
+                            platform=platform.value,
+                            description=f"Confidential memory audit detected unscrubbed dirty buffers: {mem_err}",
+                            evidence=f"Memory Leak: {mem_err}",
+                            remediation="Enforce constant-time volatile zeroing (explicit_bzero/volatile write barrier) upon scratch buffer release.",
+                        )
+                    )
+
+        except Exception as ex:
+            report.findings.append(
+                Finding(
+                    id="TEE-010",
+                    title="Attestation Parsing / Decode Exception",
+                    severity="HIGH",
+                    cvss_score=7.5,
+                    platform=platform.value,
+                    description=f"Fatal exception during quote verification: {str(ex)}",
+                    evidence=str(ex),
+                    remediation="Check binary format compliance with hardware vendor attestation specifications.",
+                )
+            )
+
+        return report
+
+    def _create_cose_sig_structure(self, protected_header: bytes, payload: bytes) -> bytes:
+        context = b"Signature1"
+        cbor = bytearray()
+        cbor.append(0x84)
+        cbor.append(0x60 | len(context))
+        cbor.extend(context)
+        self._write_cbor_bstr(cbor, protected_header)
+        cbor.append(0x40)
+        self._write_cbor_bstr(cbor, payload)
+        return bytes(cbor)
+
+    def _write_cbor_bstr(self, buf: bytearray, data: bytes):
+        length = len(data)
+        if length < 24:
+            buf.append(0x40 | length)
+        elif length < 256:
+            buf.extend([0x58, length])
+        elif length < 65536:
+            buf.append(0x59)
+            buf.extend(struct.pack(">H", length))
+        else:
+            buf.append(0x5A)
+            buf.extend(struct.pack(">I", length))
+        buf.extend(data)

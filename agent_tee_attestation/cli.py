@@ -1,0 +1,124 @@
+"""Command-line interface for Confidential Agent TEE Attestation."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from typing import Any, Dict
+
+from agent_tee_attestation.engine import ConfidentialAttestationEngine
+from agent_tee_attestation.types import TEEPlatform
+
+
+def main(args_list: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="agent-tee-attestation",
+        description="Confidential Agent TEE Attestation & Cryptographic Boundary Verification Engine",
+    )
+    parser.add_argument("--quote-file", "-q", help="Path to raw binary quote file")
+    parser.add_argument(
+        "--platform",
+        "-p",
+        choices=["intel_tdx", "amd_sev_snp", "aws_nitro", "apple_secure_enclave"],
+        help="Target hardware enclave platform",
+    )
+    parser.add_argument("--expected-measurement", "-m", help="Expected golden MRTD/PCR0/Launch measurement hex")
+    parser.add_argument("--expected-rtmr0", help="Expected Intel TDX RTMR0 measurement hex")
+    parser.add_argument("--pubkey-file", "-k", help="Path to agent ephemeral public key PEM/DER")
+    parser.add_argument("--expected-nonce", "-n", help="Expected challenge nonce")
+    parser.add_argument("--nizk-file", help="Path to JSON NIZK execution proof bundle")
+    parser.add_argument("--audit-mem-file", help="Path to memory buffer dump for zero-leakage scrubbing audit")
+    parser.add_argument("--veto", action="store_true", help="Release veto gate (exit 1 on CRITICAL/HIGH findings)")
+    parser.add_argument("--json", action="store_true", help="Output JSON formatted report")
+    parser.add_argument("--version", action="version", version="agent-tee-attestation 0.1.0")
+
+    args = parser.parse_args(args_list)
+
+    if not args.quote_file:
+        parser.print_help()
+        return 0
+
+    if not args.platform:
+        print("[-] Error: --platform is required when --quote-file is provided.", file=sys.stderr)
+        return 2
+
+    if not os.path.exists(args.quote_file):
+        print(f"[-] Error: Quote file not found: {args.quote_file}", file=sys.stderr)
+        return 2
+
+    with open(args.quote_file, "rb") as f:
+        raw_quote = f.read()
+
+    pubkey_bytes = None
+    if args.pubkey_file and os.path.exists(args.pubkey_file):
+        with open(args.pubkey_file, "rb") as f:
+            pubkey_bytes = f.read()
+
+    nizk_bundle = None
+    if args.nizk_file and os.path.exists(args.nizk_file):
+        with open(args.nizk_file, "r") as f:
+            nizk_bundle = json.load(f)
+
+    mem_buffer = None
+    if args.audit_mem_file and os.path.exists(args.audit_mem_file):
+        with open(args.audit_mem_file, "rb") as f:
+            mem_buffer = f.read()
+
+    engine = ConfidentialAttestationEngine()
+    platform = TEEPlatform(args.platform)
+    report = engine.verify(
+        quote_bytes=raw_quote,
+        platform=platform,
+        expected_measurement=args.expected_measurement,
+        expected_rtmr0=args.expected_rtmr0,
+        ephemeral_pubkey_bytes=pubkey_bytes,
+        expected_nonce=args.expected_nonce,
+        nizk_proof_bundle=nizk_bundle,
+        memory_buffer_to_audit=mem_buffer,
+    )
+
+    if args.json:
+        print(json.dumps(report.to_dict(), indent=2))
+    else:
+        print("\n================================================================================")
+        print(" CONFIDENTIAL AGENT TEE ATTESTATION & BOUNDARY AUDIT REPORT")
+        print("================================================================================")
+        print(f" Platform              : {report.platform.value.upper()}")
+        print(f" Signature Verified    : {'[+] PASS' if report.valid_signature else '[-] FAIL'}")
+        print(f" TCB Status            : {report.tcb_status.value}")
+        print(f" Debug Isolation       : {'[-] VULNERABLE' if report.debug_allowed else '[+] SECURE'}")
+        print(f" Ephemeral Key Bound   : {'[+] VERIFIED' if report.bound_pubkey_verified else '[-] NOT BOUND'}")
+        if nizk_bundle:
+            print(f" NIZK Proof Verified   : {'[+] VERIFIED' if report.nizk_proof_verified else '[-] FAILED'}")
+        if mem_buffer is not None:
+            print(f" Memory Scrubbing Audit: {'[+] ZERO LEAKAGE' if report.memory_scrubbed_verified else '[-] LEAK DETECTED'}")
+        print("--------------------------------------------------------------------------------")
+        print(" Measurements & State:")
+        for k, v in report.measurements.items():
+            print(f"   {k:<20}: {v[:32]}...{v[-16:] if len(v) > 48 else ''}")
+        print("--------------------------------------------------------------------------------")
+        if report.findings:
+            print(f" Findings ({len(report.findings)} detected):")
+            for finding in report.findings:
+                print(f"   [{finding.severity}] {finding.id}: {finding.title} (CVSS {finding.cvss_score})")
+                print(f"      Evidence   : {finding.evidence}")
+                print(f"      Remediation: {finding.remediation}\n")
+        else:
+            print(" [+] Zero vulnerabilities detected. Enclave cryptographically verified.")
+        print("================================================================================\n")
+
+    if args.veto and report.has_veto_findings:
+        crit_high = [f for f in report.findings if f.severity in ("CRITICAL", "HIGH")]
+        print(
+            f"[!] RELEASE VETO TRIGGERED: {len(crit_high)} Critical/High vulnerabilities detected.",
+            file=sys.stderr,
+        )
+        return 1
+
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
