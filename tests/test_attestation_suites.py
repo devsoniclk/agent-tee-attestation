@@ -470,11 +470,13 @@ class TestConfidentialAgentAttestation(unittest.TestCase):
         cli_script = os.path.abspath(
             os.path.join(os.path.dirname(__file__), "../agent_tee_attestation/cli.py")
         )
+        repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
         res = subprocess.run(
             [
                 sys.executable,
-                cli_script,
+                "-m",
+                "agent_tee_attestation.cli",
                 "--quote-file",
                 q_file,
                 "--platform",
@@ -488,6 +490,7 @@ class TestConfidentialAgentAttestation(unittest.TestCase):
             ],
             capture_output=True,
             text=True,
+            cwd=repo_root,
         )
         self.assertEqual(res.returncode, 0)
         parsed = json.loads(res.stdout)
@@ -509,11 +512,13 @@ class TestConfidentialAgentAttestation(unittest.TestCase):
         cli_script = os.path.abspath(
             os.path.join(os.path.dirname(__file__), "../agent_tee_attestation/cli.py")
         )
+        repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
         res = subprocess.run(
             [
                 sys.executable,
-                cli_script,
+                "-m",
+                "agent_tee_attestation.cli",
                 "--quote-file",
                 q_file,
                 "--platform",
@@ -523,6 +528,7 @@ class TestConfidentialAgentAttestation(unittest.TestCase):
             ],
             capture_output=True,
             text=True,
+            cwd=repo_root,
         )
         self.assertEqual(res.returncode, 1)
         parsed = json.loads(res.stdout)
@@ -543,11 +549,13 @@ class TestConfidentialAgentAttestation(unittest.TestCase):
         cli_script = os.path.abspath(
             os.path.join(os.path.dirname(__file__), "../agent_tee_attestation/cli.py")
         )
+        repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
         res = subprocess.run(
             [
                 sys.executable,
-                cli_script,
+                "-m",
+                "agent_tee_attestation.cli",
                 "--quote-file",
                 q_file,
                 "--platform",
@@ -556,6 +564,7 @@ class TestConfidentialAgentAttestation(unittest.TestCase):
             ],
             capture_output=True,
             text=True,
+            cwd=repo_root,
         )
         self.assertEqual(res.returncode, 0)
         parsed = json.loads(res.stdout)
