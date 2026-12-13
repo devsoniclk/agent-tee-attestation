@@ -91,10 +91,10 @@ flowchart TD
 
 ```bash
 # Core package
-pip install agent-tee-attestation
+pip install "git+https://github.com/devsoniclk/agent-tee-attestation.git"
 
 # With MCP server support
-pip install agent-tee-attestation[mcp]
+pip install "agent-tee-attestation[mcp] @ git+https://github.com/devsoniclk/agent-tee-attestation.git"
 
 # Development & test dependencies
 pip install -e ".[dev]"
