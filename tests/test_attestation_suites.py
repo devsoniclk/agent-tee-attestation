@@ -471,6 +471,10 @@ class TestConfidentialAgentAttestation(unittest.TestCase):
             os.path.join(os.path.dirname(__file__), "../agent_tee_attestation/cli.py")
         )
         repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        # Invoke the CLI as a module, never as a file path. Running cli.py
+        # directly puts the package directory on sys.path[0], where the
+        # package's own types.py shadows the stdlib types module and the
+        # process dies with a circular import and empty stdout.
 
         res = subprocess.run(
             [
@@ -513,6 +517,10 @@ class TestConfidentialAgentAttestation(unittest.TestCase):
             os.path.join(os.path.dirname(__file__), "../agent_tee_attestation/cli.py")
         )
         repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        # Invoke the CLI as a module, never as a file path. Running cli.py
+        # directly puts the package directory on sys.path[0], where the
+        # package's own types.py shadows the stdlib types module and the
+        # process dies with a circular import and empty stdout.
 
         res = subprocess.run(
             [
@@ -550,6 +558,10 @@ class TestConfidentialAgentAttestation(unittest.TestCase):
             os.path.join(os.path.dirname(__file__), "../agent_tee_attestation/cli.py")
         )
         repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        # Invoke the CLI as a module, never as a file path. Running cli.py
+        # directly puts the package directory on sys.path[0], where the
+        # package's own types.py shadows the stdlib types module and the
+        # process dies with a circular import and empty stdout.
 
         res = subprocess.run(
             [
