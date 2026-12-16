@@ -26,7 +26,7 @@ def test_cli_direct_execution_with_clean_and_vuln_quotes(tmp_path, capsys):
     from agent_tee_attestation.fixtures import ConfidentialMockFixtureGenerator
 
     _priv, pubkey_der, pubkey_pem = ConfidentialMockFixtureGenerator.generate_ephemeral_keypair()
-    q_file = str(tmp_path / "tdx.bin")
+    q_file = str(tmp_path / "nitro.bin")
     k_file = str(tmp_path / "key.der")
     mem_file = str(tmp_path / "mem.bin")
     nizk_file = str(tmp_path / "nizk.json")
@@ -46,17 +46,16 @@ def test_cli_direct_execution_with_clean_and_vuln_quotes(tmp_path, capsys):
     with open(nizk_file, "w") as f:
         json.dump(nizk, f)
 
-    quote = ConfidentialMockFixtureGenerator.create_intel_tdx_quote(
-        ephemeral_pubkey_der=pubkey_der,
-        debug_mode=False,
-    )
+    # Nitro is the platform whose signature the engine actually verifies,
+    # so it is the one that can produce a clean report.
+    quote = ConfidentialMockFixtureGenerator.create_aws_nitro_cose(ephemeral_pubkey_der=pubkey_der)
     with open(q_file, "wb") as f:
         f.write(quote)
 
     # 1. Direct text report execution
     code = main([
         "--quote-file", q_file,
-        "--platform", "intel_tdx",
+        "--platform", "aws_nitro",
         "--pubkey-file", k_file,
         "--audit-mem-file", mem_file,
         "--nizk-file", nizk_file,
@@ -69,14 +68,14 @@ def test_cli_direct_execution_with_clean_and_vuln_quotes(tmp_path, capsys):
     # 2. Direct JSON execution
     code_json = main([
         "--quote-file", q_file,
-        "--platform", "intel_tdx",
+        "--platform", "aws_nitro",
         "--pubkey-file", k_file,
         "--json",
     ])
     assert code_json == 0
     out_json = capsys.readouterr().out
     data = json.loads(out_json)
-    assert data["platform"] == "intel_tdx"
+    assert data["platform"] == "aws_nitro"
     assert data["is_secure"] is True
 
     # 3. Direct VETO gate execution on vulnerable quote

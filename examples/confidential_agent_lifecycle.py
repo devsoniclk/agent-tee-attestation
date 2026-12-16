@@ -56,8 +56,14 @@ def main():
     clean, scrub_err = engine.audit_memory_scrubbing(clean_buf)
     print(f" -> Memory Cleanliness    : {'ZERO-LEAKAGE VERIFIED' if clean else f'LEAK: {scrub_err}'}")
 
+    passed = report.is_secure and valid_nizk and clean
     print("\n================================================================================")
-    print(" ENCLAVE VERIFICATION COMPLETED SUCCESSFULLY")
+    if passed:
+        print(" ENCLAVE VERIFICATION COMPLETED SUCCESSFULLY")
+    else:
+        print(" ENCLAVE VERIFICATION DID NOT PASS")
+        for finding in report.findings:
+            print(f"   [{finding.severity}] {finding.id}: {finding.title}")
     print("================================================================================")
 
 
