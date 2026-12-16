@@ -33,6 +33,10 @@ class ConfidentialAttestationEngine:
     # Apple App Attest / Secure Enclave Root CA OID and Marker
     APPLE_ATTEST_OID = x509.ObjectIdentifier("1.2.840.113635.100.8.2")
 
+    # How far ahead of the verifier clock a signed timestamp may be before it is
+    # treated as forged rather than as ordinary clock drift.
+    MAX_CLOCK_SKEW_SECONDS = 60.0
+
     def __init__(self):
         pass
 
@@ -510,8 +514,37 @@ class ConfidentialAttestationEngine:
                             remediation="Implement challenge-response nonces and enforce quote freshness TTL <= 300s.",
                         )
                     )
+                elif age_sec < -self.MAX_CLOCK_SKEW_SECONDS:
+                    # A document dated in the future passes any max-age check
+                    # forever, so it cannot count as fresh.
+                    report.findings.append(
+                        Finding(
+                            id="TEE-002",
+                            title="Future-Dated AWS Nitro Enclave Attestation Document",
+                            severity="HIGH",
+                            cvss_score=8.1,
+                            platform=platform.value,
+                            description=f"Attestation document timestamp is {-age_sec:.1f}s in the future, beyond the {self.MAX_CLOCK_SKEW_SECONDS}s clock skew allowance.",
+                            evidence=f"Timestamp: {doc_timestamp_ms}, now: {now_ms}",
+                            remediation="Reject documents whose timestamp is ahead of the verifier clock; check NTP on both sides.",
+                        )
+                    )
 
-                if expected_nonce and parsed["nonce"]:
+                report.nonce = parsed["nonce"]
+                if expected_nonce and not parsed["nonce"]:
+                    report.findings.append(
+                        Finding(
+                            id="TEE-002",
+                            title="Attestation Nonce Missing (Replay Vulnerability)",
+                            severity="HIGH",
+                            cvss_score=8.1,
+                            platform=platform.value,
+                            description="A session challenge was expected but the attestation document carries no nonce, so it may be replayed from an earlier session.",
+                            evidence=f"Observed: no nonce != Expected: {expected_nonce}",
+                            remediation="Pass the session challenge as the nonce to the Nitro secure module attestation request.",
+                        )
+                    )
+                elif expected_nonce:
                     act_nonce = parsed["nonce"].lower()
                     exp_hex = expected_nonce.lower()
                     exp_ascii = expected_nonce.encode("utf-8").hex().lower()

@@ -254,6 +254,62 @@ class TestConfidentialAgentAttestation(unittest.TestCase):
         )
         self.assertIn("TEE-002", [f.id for f in report.findings])
 
+    def test_aws_nitro_missing_nonce_rejected_when_expected(self):
+        # A document with no nonce must not satisfy a session challenge.
+        cose = ConfidentialMockFixtureGenerator.create_aws_nitro_cose(
+            ephemeral_pubkey_der=self.pubkey_der,
+            pcr0_hex=self.golden_nitro_pcr0,
+            nonce=b"",
+        )
+        report = self.engine.verify(
+            quote_bytes=cose,
+            platform=TEEPlatform.AWS_NITRO,
+            expected_measurement=self.golden_nitro_pcr0,
+            ephemeral_pubkey_bytes=self.pubkey_der,
+            expected_nonce="fresh_session_nonce",
+        )
+        self.assertIn("TEE-002", [f.id for f in report.findings])
+        self.assertTrue(report.has_veto_findings)
+        self.assertFalse(report.is_secure)
+
+    def test_aws_nitro_matching_nonce_recorded_on_report(self):
+        cose = ConfidentialMockFixtureGenerator.create_aws_nitro_cose(
+            ephemeral_pubkey_der=self.pubkey_der,
+            nonce=b"session_challenge_42",
+        )
+        report = self.engine.verify(
+            quote_bytes=cose,
+            platform=TEEPlatform.AWS_NITRO,
+            expected_nonce="session_challenge_42",
+        )
+        self.assertEqual(report.nonce, b"session_challenge_42".hex())
+        self.assertNotIn("TEE-002", [f.id for f in report.findings])
+
+    def test_aws_nitro_future_dated_document_rejected(self):
+        # Ten minutes ahead of the verifier clock: a max-age check alone
+        # would accept this document indefinitely.
+        cose = ConfidentialMockFixtureGenerator.create_aws_nitro_cose(
+            ephemeral_pubkey_der=self.pubkey_der,
+            pcr0_hex=self.golden_nitro_pcr0,
+            age_seconds_offset=-600.0,
+        )
+        report = self.engine.verify(
+            quote_bytes=cose,
+            platform=TEEPlatform.AWS_NITRO,
+            expected_measurement=self.golden_nitro_pcr0,
+            ephemeral_pubkey_bytes=self.pubkey_der,
+        )
+        self.assertIn("TEE-002", [f.id for f in report.findings])
+        self.assertFalse(report.is_secure)
+
+    def test_aws_nitro_small_clock_skew_tolerated(self):
+        cose = ConfidentialMockFixtureGenerator.create_aws_nitro_cose(
+            ephemeral_pubkey_der=self.pubkey_der,
+            age_seconds_offset=-5.0,
+        )
+        report = self.engine.verify(quote_bytes=cose, platform=TEEPlatform.AWS_NITRO)
+        self.assertNotIn("TEE-002", [f.id for f in report.findings])
+
     def test_aws_nitro_pcr0_measurement_mismatch(self):
         cose = ConfidentialMockFixtureGenerator.create_aws_nitro_cose(
             ephemeral_pubkey_der=self.pubkey_der,
