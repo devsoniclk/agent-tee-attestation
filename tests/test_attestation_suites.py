@@ -11,6 +11,7 @@ import subprocess
 import sys
 import unittest
 
+from agent_tee_attestation.cbor import CBORDecoder
 from agent_tee_attestation.fixtures import ConfidentialMockFixtureGenerator
 
 # Path resolution to import confidential_attestation_engine
@@ -289,6 +290,62 @@ class TestConfidentialAgentAttestation(unittest.TestCase):
             platform=TEEPlatform.AWS_NITRO,
         )
         self.assertIn("TEE-006", [f.id for f in report.findings])
+        self.assertFalse(report.valid_signature)
+
+    @staticmethod
+    def _resign_nitro_document(cose: bytes, signature: bytes = None, drop_certificate: bool = False) -> bytes:
+        """Rebuild a fixture document with a chosen signature or without its certificate."""
+        gen = ConfidentialMockFixtureGenerator
+        protected, unprotected, payload_bytes, original_sig = CBORDecoder(cose).decode()
+        if drop_certificate:
+            payload = CBORDecoder(payload_bytes).decode()
+            del payload["certificate"]
+            payload_bytes = gen._encode_cbor(payload)
+        return gen._encode_cbor(
+            [protected, unprotected, payload_bytes, original_sig if signature is None else signature]
+        )
+
+    def test_aws_nitro_signature_is_cose_r_concat_s(self):
+        # RFC 8152 signatures are fixed-width r || s, 96 bytes for P-384.
+        cose = ConfidentialMockFixtureGenerator.create_aws_nitro_cose(ephemeral_pubkey_der=self.pubkey_der)
+        signature = CBORDecoder(cose).decode()[3]
+        self.assertEqual(len(signature), 96)
+        report = self.engine.verify(quote_bytes=cose, platform=TEEPlatform.AWS_NITRO)
+        self.assertTrue(report.valid_signature)
+        self.assertNotIn("TEE-006", [f.id for f in report.findings])
+
+    def test_aws_nitro_truncated_signature_rejected(self):
+        cose = ConfidentialMockFixtureGenerator.create_aws_nitro_cose(ephemeral_pubkey_der=self.pubkey_der)
+        signature = CBORDecoder(cose).decode()[3]
+        report = self.engine.verify(
+            quote_bytes=self._resign_nitro_document(cose, signature=signature[:95]),
+            platform=TEEPlatform.AWS_NITRO,
+        )
+        self.assertFalse(report.valid_signature)
+        self.assertIn("TEE-006", [f.id for f in report.findings])
+
+    def test_aws_nitro_flipped_signature_bit_rejected(self):
+        cose = ConfidentialMockFixtureGenerator.create_aws_nitro_cose(ephemeral_pubkey_der=self.pubkey_der)
+        signature = bytearray(CBORDecoder(cose).decode()[3])
+        signature[-1] ^= 0x01
+        report = self.engine.verify(
+            quote_bytes=self._resign_nitro_document(cose, signature=bytes(signature)),
+            platform=TEEPlatform.AWS_NITRO,
+        )
+        self.assertFalse(report.valid_signature)
+        self.assertIn("TEE-006", [f.id for f in report.findings])
+
+    def test_aws_nitro_missing_certificate_flagged(self):
+        # No certificate means nothing was verified; that must be a finding,
+        # not a silently unsigned report.
+        cose = ConfidentialMockFixtureGenerator.create_aws_nitro_cose(ephemeral_pubkey_der=self.pubkey_der)
+        report = self.engine.verify(
+            quote_bytes=self._resign_nitro_document(cose, drop_certificate=True),
+            platform=TEEPlatform.AWS_NITRO,
+        )
+        self.assertFalse(report.valid_signature)
+        self.assertIn("TEE-006", [f.id for f in report.findings])
+        self.assertTrue(report.has_veto_findings)
 
     def test_aws_nitro_corrupt_cose_cbor_rejected(self):
         corrupt = b"\x84\x01\x02\x03"

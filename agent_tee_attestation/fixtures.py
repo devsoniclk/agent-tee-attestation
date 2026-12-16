@@ -17,6 +17,7 @@ from cryptography import x509
 from cryptography.hazmat.backends import default_backend
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 from cryptography.x509.oid import NameOID
 
 
@@ -238,7 +239,13 @@ class ConfidentialMockFixtureGenerator:
         protected_header_bytes = cls._encode_cbor({1: -35})
 
         sig_structure = cls._create_cose_sig_structure(protected_header_bytes, payload_bytes)
-        signature = b"\x00" * 96 if tampered_signature else leaf_key.sign(sig_structure, ec.ECDSA(hashes.SHA384()))
+        if tampered_signature:
+            signature = b"\x00" * 96
+        else:
+            # COSE (RFC 8152 section 8.1) carries ECDSA signatures as r || s,
+            # 48 bytes each for P-384, the way the Nitro secure module emits them.
+            r, s = decode_dss_signature(leaf_key.sign(sig_structure, ec.ECDSA(hashes.SHA384())))
+            signature = r.to_bytes(48, "big") + s.to_bytes(48, "big")
 
         return cls._encode_cbor([protected_header_bytes, {}, payload_bytes, signature])
 
