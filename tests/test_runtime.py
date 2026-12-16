@@ -20,10 +20,12 @@ def test_confidential_agent_runtime_intel_tdx_lifecycle():
         platform=TEEPlatform.INTEL_TDX,
         ephemeral_pubkey_bytes=runtime.pubkey_der,
     )
-    assert report.valid_signature is True
+    # Key binding holds, but the quote signature is not verified for this
+    # platform, so the report must not call it secure.
+    assert report.valid_signature is False
     assert report.bound_pubkey_verified is True
     assert report.debug_allowed is False
-    assert report.is_secure is True
+    assert report.is_secure is False
 
 
 def test_confidential_agent_runtime_amd_sev_snp_lifecycle():
@@ -39,10 +41,12 @@ def test_confidential_agent_runtime_amd_sev_snp_lifecycle():
         platform=TEEPlatform.AMD_SEV_SNP,
         ephemeral_pubkey_bytes=runtime.pubkey_der,
     )
-    assert report.valid_signature is True
+    # Key binding holds, but the quote signature is not verified for this
+    # platform, so the report must not call it secure.
+    assert report.valid_signature is False
     assert report.bound_pubkey_verified is True
     assert report.debug_allowed is False
-    assert report.is_secure is True
+    assert report.is_secure is False
 
 
 def test_confidential_agent_runtime_aws_nitro_and_apple_lifecycle():

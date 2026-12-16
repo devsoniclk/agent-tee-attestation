@@ -305,6 +305,28 @@ class ConfidentialAttestationEngine:
 
         return True, None
 
+    @staticmethod
+    def _unverified_signature_finding(platform: TEEPlatform) -> Finding:
+        """Finding for a platform whose quote signature this engine cannot check yet."""
+        chain = {
+            TEEPlatform.INTEL_TDX: "ECDSA quote signature and PCK certificate chain (Intel SGX/TDX root CA)",
+            TEEPlatform.AMD_SEV_SNP: "report signature and VCEK certificate chain (AMD ARK/ASK)",
+        }[platform]
+        return Finding(
+            id="TEE-006",
+            title="Attestation Signature Not Verified",
+            severity="CRITICAL",
+            cvss_score=9.8,
+            platform=platform.value,
+            description=(
+                f"The {chain} is not verified by this engine, so the measurements and "
+                "REPORT_DATA above could have been produced by anyone. Do not treat this quote as "
+                "proof of a genuine TEE."
+            ),
+            evidence="valid_signature=False: signature verification is not implemented for this platform",
+            remediation="Verify the quote with the vendor verification library (Intel DCAP QVL, AMD snpguest or equivalent) before trusting it.",
+        )
+
     # ---------------------------------------------------------------------
     # End-to-End Verification Pipeline
     # ---------------------------------------------------------------------
@@ -412,8 +434,10 @@ class ConfidentialAttestationEngine:
                     else:
                         report.bound_pubkey_verified = True
 
-                report.valid_signature = True
-                report.tcb_status = TCBStatus.UP_TO_DATE
+                # The quote body is parsed, but the ECDSA quote signature and the
+                # PCK certificate chain are not checked against Intel's root, so
+                # nothing here shows the quote came from TDX hardware.
+                report.findings.append(self._unverified_signature_finding(platform))
 
             elif platform == TEEPlatform.AMD_SEV_SNP:
                 parsed = self.parse_amd_sev_snp_report(quote_bytes)
@@ -483,8 +507,10 @@ class ConfidentialAttestationEngine:
                     else:
                         report.bound_pubkey_verified = True
 
-                report.valid_signature = True
-                report.tcb_status = TCBStatus.UP_TO_DATE
+                # The report body is parsed, but its signature is not checked
+                # against a VCEK chained to AMD's ARK/ASK, so nothing here shows
+                # the report came from SEV-SNP hardware.
+                report.findings.append(self._unverified_signature_finding(platform))
 
             elif platform == TEEPlatform.AWS_NITRO:
                 parsed = self.parse_aws_nitro_document(quote_bytes)

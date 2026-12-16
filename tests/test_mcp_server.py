@@ -27,14 +27,11 @@ def test_mcp_create_server_import_error():
 
 def test_tool_attest_verify_quote_valid():
     _priv, pubkey_der, pubkey_pem = ConfidentialMockFixtureGenerator.generate_ephemeral_keypair()
-    quote = ConfidentialMockFixtureGenerator.create_intel_tdx_quote(
-        ephemeral_pubkey_der=pubkey_der,
-        debug_mode=False,
-    )
+    quote = ConfidentialMockFixtureGenerator.create_aws_nitro_cose(ephemeral_pubkey_der=pubkey_der)
     quote_b64 = base64.b64encode(quote).decode("ascii")
 
     res_raw = tool_attest_verify_quote(
-        platform="intel_tdx",
+        platform="aws_nitro",
         quote_base64=quote_b64,
         ephemeral_pubkey_pem=pubkey_pem.decode("utf-8"),
     )
@@ -42,6 +39,21 @@ def test_tool_attest_verify_quote_valid():
     assert res["valid_signature"] is True
     assert res["bound_pubkey_verified"] is True
     assert res["is_secure"] is True
+
+
+def test_tool_attest_verify_quote_tdx_signature_not_claimed():
+    _priv, pubkey_der, pubkey_pem = ConfidentialMockFixtureGenerator.generate_ephemeral_keypair()
+    quote = ConfidentialMockFixtureGenerator.create_intel_tdx_quote(ephemeral_pubkey_der=pubkey_der)
+    res = json.loads(
+        tool_attest_verify_quote(
+            platform="intel_tdx",
+            quote_base64=base64.b64encode(quote).decode("ascii"),
+            ephemeral_pubkey_pem=pubkey_pem.decode("utf-8"),
+        )
+    )
+    assert res["valid_signature"] is False
+    assert res["bound_pubkey_verified"] is True
+    assert res["is_secure"] is False
 
 
 def test_tool_attest_verify_quote_invalid_base64_and_platform():

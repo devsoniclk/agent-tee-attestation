@@ -48,8 +48,8 @@ flowchart TD
 ## Core Capabilities
 
 1. **Multi-Architecture Hardware Remote Attestation:**
-   - **Intel Trust Domain Extensions (TDX):** Quote v4/v5 format parsing, `MRTD` initial launch digest, `RTMR0..3` runtime measurement registers, `td_attributes` bit 0 debug isolation gate, and `REPORT_DATA` (64 bytes) key binding.
-   - **AMD SEV-SNP:** 1184-byte ABI report format, launch measurement verification, guest policy evaluation (enforcing bit 19 `DEBUG=0` and bit 18 migration restrictions), VCEK signature verification, and silicon chip ID extraction.
+   - **Intel Trust Domain Extensions (TDX):** Quote v4/v5 format parsing, `MRTD` initial launch digest, `RTMR0..3` runtime measurement registers, `td_attributes` bit 0 debug isolation gate, and `REPORT_DATA` (64 bytes) key binding. The ECDSA quote signature and PCK certificate chain are **not** verified yet, so every TDX report carries a `TEE-006` finding and `valid_signature=False`; verify quotes with Intel DCAP before trusting them.
+   - **AMD SEV-SNP:** 1184-byte ABI report format, launch measurement verification, guest policy evaluation (enforcing bit 19 `DEBUG=0` and bit 18 migration restrictions), and silicon chip ID extraction. The report signature and VCEK chain are **not** verified yet, so every SEV-SNP report carries a `TEE-006` finding and `valid_signature=False`; verify reports with AMD tooling before trusting them.
    - **AWS Nitro Enclaves:** COSE_Sign1 (CBOR / RFC 8152) signed documents, `PCR0..PCR8` measurements, AWS Nitro Enclaves Root CA certificate chain parsing, challenge nonce anti-replay, and `user_data` binding.
    - **Apple Secure Enclave (SEP):** Apple DeviceCheck / App Attest CBOR bundle decoding, leaf X.509 certificate validation with Apple Attestation OID `1.2.840.113635.100.8.2`, RP ID hash verification, and monotonic hardware counter validation.
 

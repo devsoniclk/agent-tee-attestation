@@ -31,7 +31,7 @@ class TestConfidentialAgentAttestation(unittest.TestCase):
     # -------------------------------------------------------------------------
     # 1. Intel TDX Tests (7 tests)
     # -------------------------------------------------------------------------
-    def test_intel_tdx_valid_quote_verified(self):
+    def test_intel_tdx_quote_parsed_but_signature_not_verified(self):
         quote = ConfidentialMockFixtureGenerator.create_intel_tdx_quote(
             ephemeral_pubkey_der=self.pubkey_der,
             debug_mode=False,
@@ -45,10 +45,15 @@ class TestConfidentialAgentAttestation(unittest.TestCase):
             expected_rtmr0=self.golden_rtmr0,
             ephemeral_pubkey_bytes=self.pubkey_der,
         )
-        self.assertTrue(report.valid_signature)
+        # Measurements and key binding check out, but the quote signature is
+        # never verified, so the report must not claim it is.
+        self.assertFalse(report.valid_signature)
+        self.assertEqual(report.tcb_status, TCBStatus.UNKNOWN)
         self.assertFalse(report.debug_allowed)
         self.assertTrue(report.bound_pubkey_verified)
-        self.assertEqual(len(report.findings), 0)
+        self.assertEqual([f.id for f in report.findings], ["TEE-006"])
+        self.assertTrue(report.has_veto_findings)
+        self.assertFalse(report.is_secure)
 
     def test_intel_tdx_debug_mode_triggers_veto(self):
         quote = ConfidentialMockFixtureGenerator.create_intel_tdx_quote(
@@ -124,7 +129,7 @@ class TestConfidentialAgentAttestation(unittest.TestCase):
     # -------------------------------------------------------------------------
     # 2. AMD SEV-SNP Tests (7 tests)
     # -------------------------------------------------------------------------
-    def test_amd_sev_snp_valid_report_verified(self):
+    def test_amd_sev_snp_report_parsed_but_signature_not_verified(self):
         rep = ConfidentialMockFixtureGenerator.create_amd_sev_snp_report(
             ephemeral_pubkey_der=self.pubkey_der,
             debug_mode=False,
@@ -136,10 +141,25 @@ class TestConfidentialAgentAttestation(unittest.TestCase):
             expected_measurement=self.golden_snp_meas,
             ephemeral_pubkey_bytes=self.pubkey_der,
         )
-        self.assertTrue(report.valid_signature)
+        self.assertFalse(report.valid_signature)
+        self.assertEqual(report.tcb_status, TCBStatus.UNKNOWN)
         self.assertFalse(report.debug_allowed)
         self.assertTrue(report.bound_pubkey_verified)
-        self.assertEqual(len(report.findings), 0)
+        self.assertEqual([f.id for f in report.findings], ["TEE-006"])
+        self.assertFalse(report.is_secure)
+
+    def test_forged_tdx_and_snp_quotes_never_pass(self):
+        # Any well-formed bytes parse; without signature checks they must
+        # still be refused by the veto gate.
+        forged = {
+            TEEPlatform.INTEL_TDX: b"\x04\x00" + b"\x00" * 634,
+            TEEPlatform.AMD_SEV_SNP: b"\x02\x00" + b"\x00" * 1182,
+        }
+        for platform, raw in forged.items():
+            report = self.engine.verify(raw, platform)
+            self.assertFalse(report.valid_signature, platform)
+            self.assertTrue(report.has_veto_findings, platform)
+            self.assertFalse(report.is_secure, platform)
 
     def test_amd_sev_snp_debug_policy_triggers_veto(self):
         rep = ConfidentialMockFixtureGenerator.create_amd_sev_snp_report(
@@ -454,15 +474,17 @@ class TestConfidentialAgentAttestation(unittest.TestCase):
     def test_cli_clean_quote_exit_zero(self):
         tmp_dir = "/tmp/confidential_test_tmp"
         os.makedirs(tmp_dir, exist_ok=True)
-        q_file = os.path.join(tmp_dir, "clean_tdx.bin")
+        q_file = os.path.join(tmp_dir, "clean_nitro.bin")
         k_file = os.path.join(tmp_dir, "pub.der")
 
         with open(k_file, "wb") as f:
             f.write(self.pubkey_der)
 
-        quote = ConfidentialMockFixtureGenerator.create_intel_tdx_quote(
+        # Nitro is the platform whose signature the engine actually verifies,
+        # so it is the one that can produce a clean report.
+        quote = ConfidentialMockFixtureGenerator.create_aws_nitro_cose(
             ephemeral_pubkey_der=self.pubkey_der,
-            mrtd_hex=self.golden_mrtd,
+            pcr0_hex=self.golden_nitro_pcr0,
         )
         with open(q_file, "wb") as f:
             f.write(quote)
@@ -484,9 +506,9 @@ class TestConfidentialAgentAttestation(unittest.TestCase):
                 "--quote-file",
                 q_file,
                 "--platform",
-                "intel_tdx",
+                "aws_nitro",
                 "--expected-measurement",
-                self.golden_mrtd,
+                self.golden_nitro_pcr0,
                 "--pubkey-file",
                 k_file,
                 "--veto",
