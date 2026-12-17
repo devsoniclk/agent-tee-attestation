@@ -17,9 +17,11 @@ def main():
     print(" CONFIDENTIAL AI AGENT HARDWARE ATTESTATION DEMO")
     print("================================================================================")
 
-    # 1. Initialize In-Enclave Agent Runtime
-    print("\n[Step 1] Initializing in-enclave agent runtime on Intel TDX...")
-    agent = ConfidentialAgentRuntime(agent_id="autonomous-sre-agent", platform="intel_tdx")
+    # 1. Initialize In-Enclave Agent Runtime. The demo uses AWS Nitro because the
+    # engine checks the full certificate chain for it; Intel TDX and AMD SEV-SNP
+    # quotes are parsed but their signatures are reported as unverified.
+    print("\n[Step 1] Initializing in-enclave agent runtime on AWS Nitro Enclaves...")
+    agent = ConfidentialAgentRuntime(agent_id="autonomous-sre-agent", platform="aws_nitro")
     print(f" -> Agent ID              : {agent.agent_id}")
     print(f" -> Hardware Platform     : {agent.platform}")
     print(f" -> Ephemeral PubKey Hash : {agent.pubkey_fingerprint[:24]}...")
@@ -27,10 +29,12 @@ def main():
 
     # 2. Host / Verifier Boundary Attestation Verification
     print("\n[Step 2] External verifier audits hardware quote & public key binding...")
-    engine = ConfidentialAttestationEngine()
+    # The mock fixtures are signed by a test root, so trust it here. Against real
+    # hardware, leave this out and the pinned AWS Nitro root is used.
+    engine = ConfidentialAttestationEngine(**ConfidentialMockFixtureGenerator.trusted_roots())
     report = engine.verify(
         quote_bytes=agent.quote_bytes,
-        platform=TEEPlatform.INTEL_TDX,
+        platform=TEEPlatform.AWS_NITRO,
         ephemeral_pubkey_bytes=agent.pubkey_der,
     )
 
@@ -65,7 +69,8 @@ def main():
         for finding in report.findings:
             print(f"   [{finding.severity}] {finding.id}: {finding.title}")
     print("================================================================================")
+    return 0 if passed else 1
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

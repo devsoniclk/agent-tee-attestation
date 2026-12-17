@@ -212,25 +212,17 @@ When launched as an MCP server (`agent_tee_attestation.mcp_server`), the followi
 ## Test Verification & Quality Assurance
 
 ```bash
-# Run full test suite with coverage
+# Run the full test suite with coverage
 PYTHONPATH=. pytest tests -v --cov=agent_tee_attestation --cov-report=term-missing
+
+# End-to-end demo: boot an agent on AWS Nitro, verify its attestation, NIZK proof and memory scrub
+PYTHONPATH=. python examples/confidential_agent_lifecycle.py
+
+# Verification throughput per platform
+PYTHONPATH=. python benchmarks/run_benchmarks.py
 ```
 
-```
-============================== 66 passed in 0.36s ==============================
-Name                                  Stmts   Miss  Cover
----------------------------------------------------------
-agent_tee_attestation/__init__.py         8      0   100%
-agent_tee_attestation/cbor.py            92     12    87%
-agent_tee_attestation/cli.py             82      1    99%
-agent_tee_attestation/engine.py         290     12    96%
-agent_tee_attestation/fixtures.py       203      7    97%
-agent_tee_attestation/mcp_server.py      63      9    86%
-agent_tee_attestation/runtime.py         63      7    89%
-agent_tee_attestation/types.py           53      0   100%
----------------------------------------------------------
-TOTAL                                   854     48    94%
-```
+CI runs the tests on Python 3.10, 3.11 and 3.12, then runs the example and the benchmarks, so both stay working. The benchmark rows for Intel TDX and AMD SEV-SNP measure parsing and policy checks only, because the engine does not verify those quote signatures yet.
 
 ---
 
