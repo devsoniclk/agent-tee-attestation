@@ -11,6 +11,8 @@ import subprocess
 import sys
 import unittest
 
+from cryptography.hazmat.primitives import serialization
+
 from agent_tee_attestation.cbor import CBORDecoder
 from agent_tee_attestation.fixtures import ConfidentialMockFixtureGenerator
 
@@ -22,7 +24,7 @@ from agent_tee_attestation.types import TCBStatus, TEEPlatform
 class TestConfidentialAgentAttestation(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.engine = ConfidentialAttestationEngine()
+        cls.engine = ConfidentialAttestationEngine(**ConfidentialMockFixtureGenerator.trusted_roots())
         cls.privkey, cls.pubkey_der, cls.pubkey_pem = ConfidentialMockFixtureGenerator.generate_ephemeral_keypair()
         cls.golden_mrtd = "11" * 48
         cls.golden_rtmr0 = "01" * 48
@@ -601,6 +603,13 @@ class TestConfidentialAgentAttestation(unittest.TestCase):
         )
         with open(q_file, "wb") as f:
             f.write(quote)
+        root_file = os.path.join(tmp_dir, "nitro_root.pem")
+        with open(root_file, "wb") as f:
+            f.write(
+                ConfidentialMockFixtureGenerator.trusted_roots()["trusted_nitro_roots"][0].public_bytes(
+                    serialization.Encoding.PEM
+                )
+            )
 
         cli_script = os.path.abspath(
             os.path.join(os.path.dirname(__file__), "../agent_tee_attestation/cli.py")
@@ -624,6 +633,8 @@ class TestConfidentialAgentAttestation(unittest.TestCase):
                 self.golden_nitro_pcr0,
                 "--pubkey-file",
                 k_file,
+                "--nitro-root",
+                root_file,
                 "--veto",
                 "--json",
             ],

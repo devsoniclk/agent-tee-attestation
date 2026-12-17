@@ -50,8 +50,8 @@ flowchart TD
 1. **Multi-Architecture Hardware Remote Attestation:**
    - **Intel Trust Domain Extensions (TDX):** Quote v4/v5 format parsing, `MRTD` initial launch digest, `RTMR0..3` runtime measurement registers, `td_attributes` bit 0 debug isolation gate, and `REPORT_DATA` (64 bytes) key binding. The ECDSA quote signature and PCK certificate chain are **not** verified yet, so every TDX report carries a `TEE-006` finding and `valid_signature=False`; verify quotes with Intel DCAP before trusting them.
    - **AMD SEV-SNP:** 1184-byte ABI report format, launch measurement verification, guest policy evaluation (enforcing bit 19 `DEBUG=0` and bit 18 migration restrictions), and silicon chip ID extraction. The report signature and VCEK chain are **not** verified yet, so every SEV-SNP report carries a `TEE-006` finding and `valid_signature=False`; verify reports with AMD tooling before trusting them.
-   - **AWS Nitro Enclaves:** COSE_Sign1 (CBOR / RFC 8152) signed documents, `PCR0..PCR8` measurements, AWS Nitro Enclaves Root CA certificate chain parsing, challenge nonce anti-replay, and `user_data` binding.
-   - **Apple Secure Enclave (SEP):** Apple DeviceCheck / App Attest CBOR bundle decoding, leaf X.509 certificate validation with Apple Attestation OID `1.2.840.113635.100.8.2`, RP ID hash verification, and monotonic hardware counter validation.
+   - **AWS Nitro Enclaves:** COSE_Sign1 (CBOR / RFC 8152) signed documents, `PCR0..PCR8` measurements, challenge nonce anti-replay, and `user_data` binding. The signing certificate must chain through `cabundle` to the pinned AWS Nitro Enclaves Root G1 (SHA-256 `641a0321…79bb5b`), with every link's signature, CA flag and validity dates checked; a document signed by any other certificate gets `TEE-014` and `valid_signature=False`.
+   - **Apple Secure Enclave (SEP):** Apple App Attest CBOR bundle decoding (`attStmt.x5c`), Apple Attestation OID `1.2.840.113635.100.8.2`, RP ID hash, and monotonic counter validation. The credential certificate must chain to the Apple App Attestation Root CA. That root does not ship with this package: download `Apple_App_Attestation_Root_CA.pem` from Apple's certificate authority page and pass it as `trusted_apple_roots` (or `--apple-root`); until then App Attest evidence reports `TEE-014` and `valid_signature=False`. The App Attest nonce (`SHA-256(authData || clientDataHash)` in the credential certificate) is not checked yet.
 
 2. **Non-Interactive Zero-Knowledge (NIZK) Execution Integrity:**
    - Groth16/BN254 proof verification binding prompt commitments, pre-state roots, post-state roots, and execution step counts.
@@ -121,7 +121,14 @@ agent-tee-attestation \
   --platform amd_sev_snp \
   --json
 
-# 3. Full Audit (AWS Nitro COSE + NIZK Proof + Memory Dump)
+# 3. Apple App Attest, trusting Apple's root (download it from Apple first)
+agent-tee-attestation \
+  --quote-file /path/to/app_attest.cbor \
+  --platform apple_secure_enclave \
+  --apple-root /path/to/Apple_App_Attestation_Root_CA.pem \
+  --json
+
+# 4. Full Audit (AWS Nitro COSE + NIZK Proof + Memory Dump)
 agent-tee-attestation \
   --quote-file /path/to/nitro_cose.bin \
   --platform aws_nitro \
@@ -156,6 +163,18 @@ if report.is_secure:
 else:
     print(f"[-] Veto triggered: {len(report.findings)} security findings detected.")
 ```
+
+### Trusted roots
+
+Nitro documents are checked against the built-in AWS Nitro Enclaves Root G1. For Apple App Attest, pass Apple's root yourself:
+
+```python
+engine = ConfidentialAttestationEngine(
+    trusted_apple_roots=[open("Apple_App_Attestation_Root_CA.pem", "rb").read()],
+)
+```
+
+Fixture evidence from `ConfidentialMockFixtureGenerator` chains to test-only roots, so a default engine rejects it. Tests that want fixtures to verify build `ConfidentialAttestationEngine(**ConfidentialMockFixtureGenerator.trusted_roots())`. The MCP server reads extra roots from the PEM files named by `AGENT_TEE_NITRO_ROOTS` (replaces the AWS root) and `AGENT_TEE_APPLE_ROOTS`.
 
 ### 2. In-Enclave Agent Runtime Execution
 
