@@ -4,13 +4,28 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 from typing import Any, Dict, Optional
 
 from agent_tee_attestation.engine import ConfidentialAttestationEngine
 from agent_tee_attestation.fixtures import ConfidentialMockFixtureGenerator
 from agent_tee_attestation.types import TEEPlatform
 
-_ENGINE = ConfidentialAttestationEngine()
+def _roots_from_env(name: str):
+    """Read a PEM bundle named by an environment variable, if it is set."""
+    path = os.environ.get(name)
+    if not path:
+        return None
+    with open(path, "rb") as f:
+        return [f.read()]
+
+
+# AGENT_TEE_NITRO_ROOTS replaces the built-in AWS Nitro Enclaves Root G1;
+# AGENT_TEE_APPLE_ROOTS should name Apple_App_Attestation_Root_CA.pem.
+_ENGINE = ConfidentialAttestationEngine(
+    trusted_nitro_roots=_roots_from_env("AGENT_TEE_NITRO_ROOTS"),
+    trusted_apple_roots=_roots_from_env("AGENT_TEE_APPLE_ROOTS"),
+)
 
 
 def tool_attest_verify_quote(

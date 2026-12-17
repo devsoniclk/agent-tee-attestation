@@ -12,7 +12,8 @@ from agent_tee_attestation.types import TEEPlatform
 
 
 def benchmark_platform(platform_name: str, quote_bytes: bytes, platform: TEEPlatform, pubkey_der: bytes, iterations: int = 1000):
-    engine = ConfidentialAttestationEngine()
+    # Trust the fixture roots so Nitro and Apple runs include the full chain check.
+    engine = ConfidentialAttestationEngine(**ConfidentialMockFixtureGenerator.trusted_roots())
 
     start = time.perf_counter()
     for _ in range(iterations):

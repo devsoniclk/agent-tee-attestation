@@ -30,6 +30,18 @@ def main(args_list: list[str] | None = None) -> int:
     parser.add_argument("--expected-nonce", "-n", help="Expected challenge nonce")
     parser.add_argument("--nizk-file", help="Path to JSON NIZK execution proof bundle")
     parser.add_argument("--audit-mem-file", help="Path to memory buffer dump for zero-leakage scrubbing audit")
+    parser.add_argument(
+        "--nitro-root",
+        action="append",
+        metavar="PEM",
+        help="Trust this root for AWS Nitro documents instead of the AWS Nitro Enclaves Root G1 (repeatable)",
+    )
+    parser.add_argument(
+        "--apple-root",
+        action="append",
+        metavar="PEM",
+        help="Trust this root for Apple App Attest evidence, normally Apple_App_Attestation_Root_CA.pem (repeatable)",
+    )
     parser.add_argument("--veto", action="store_true", help="Release veto gate (exit 1 on CRITICAL/HIGH findings)")
     parser.add_argument("--json", action="store_true", help="Output JSON formatted report")
     parser.add_argument("--version", action="version", version="agent-tee-attestation 0.1.0")
@@ -66,7 +78,28 @@ def main(args_list: list[str] | None = None) -> int:
         with open(args.audit_mem_file, "rb") as f:
             mem_buffer = f.read()
 
-    engine = ConfidentialAttestationEngine()
+    def read_roots(paths):
+        if not paths:
+            return None
+        roots = []
+        for path in paths:
+            if not os.path.exists(path):
+                raise FileNotFoundError(path)
+            with open(path, "rb") as f:
+                roots.append(f.read())
+        return roots
+
+    try:
+        engine = ConfidentialAttestationEngine(
+            trusted_nitro_roots=read_roots(args.nitro_root),
+            trusted_apple_roots=read_roots(args.apple_root),
+        )
+    except FileNotFoundError as err:
+        print(f"[-] Error: Root certificate file not found: {err}", file=sys.stderr)
+        return 2
+    except ValueError as err:
+        print(f"[-] Error: Could not read root certificate: {err}", file=sys.stderr)
+        return 2
     platform = TEEPlatform(args.platform)
     report = engine.verify(
         quote_bytes=raw_quote,

@@ -26,6 +26,55 @@ class ConfidentialMockFixtureGenerator:
 
     APPLE_ATTEST_OID = x509.ObjectIdentifier("1.2.840.113635.100.8.2")
 
+    # Test-only roots, made once per process. Fixture evidence chains to these,
+    # never to a real vendor root, so a default engine rejects it; use
+    # trusted_roots() to build an engine that accepts fixtures.
+    _test_roots: Dict[str, Tuple[ec.EllipticCurvePrivateKey, x509.Certificate]] = {}
+
+    @staticmethod
+    def _make_ca(
+        name: str,
+        key: ec.EllipticCurvePrivateKey,
+        issuer_name: str,
+        issuer_key: ec.EllipticCurvePrivateKey,
+        hash_alg,
+    ) -> x509.Certificate:
+        now = datetime.datetime.now(datetime.timezone.utc)
+        return (
+            x509.CertificateBuilder()
+            .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, name)]))
+            .issuer_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, issuer_name)]))
+            .public_key(key.public_key())
+            .serial_number(x509.random_serial_number())
+            .not_valid_before(now - datetime.timedelta(days=1))
+            .not_valid_after(now + datetime.timedelta(days=3650))
+            .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
+            .sign(issuer_key, hash_alg, default_backend())
+        )
+
+    @classmethod
+    def _test_root(cls, platform: str) -> Tuple[ec.EllipticCurvePrivateKey, x509.Certificate]:
+        if platform not in cls._test_roots:
+            if platform == "nitro":
+                key = ec.generate_private_key(ec.SECP384R1(), default_backend())
+                name, alg = "test.nitro-enclaves.root", hashes.SHA384()
+            else:
+                key = ec.generate_private_key(ec.SECP384R1(), default_backend())
+                name, alg = "Test App Attestation Root CA", hashes.SHA384()
+            cls._test_roots[platform] = (key, cls._make_ca(name, key, name, key, alg))
+        return cls._test_roots[platform]
+
+    @classmethod
+    def trusted_roots(cls) -> Dict[str, list]:
+        """Keyword arguments for an engine that trusts the fixture roots.
+
+        ConfidentialAttestationEngine(**ConfidentialMockFixtureGenerator.trusted_roots())
+        """
+        return {
+            "trusted_nitro_roots": [cls._test_root("nitro")[1]],
+            "trusted_apple_roots": [cls._test_root("apple")[1]],
+        }
+
     @staticmethod
     def generate_ephemeral_keypair() -> Tuple[ec.EllipticCurvePrivateKey, bytes, bytes]:
         privkey = ec.generate_private_key(ec.SECP384R1(), default_backend())
@@ -201,19 +250,19 @@ class ConfidentialMockFixtureGenerator:
         tampered_signature: bool = False,
         tampered_key_hash: bool = False,
     ) -> bytes:
-        ca_key = ec.generate_private_key(ec.SECP384R1(), default_backend())
+        root_key, root_cert = cls._test_root("nitro")
         leaf_key = ec.generate_private_key(ec.SECP384R1(), default_backend())
 
         now = datetime.datetime.now(datetime.timezone.utc)
         leaf_cert = (
             x509.CertificateBuilder()
             .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "aws.nitro-enclaves.leaf")]))
-            .issuer_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "aws.nitro-enclaves.ca")]))
+            .issuer_name(root_cert.subject)
             .public_key(leaf_key.public_key())
             .serial_number(x509.random_serial_number())
             .not_valid_before(now - datetime.timedelta(days=1))
             .not_valid_after(now + datetime.timedelta(days=365))
-            .sign(ca_key, hashes.SHA384(), default_backend())
+            .sign(root_key, hashes.SHA384(), default_backend())
         )
         leaf_cert_der = leaf_cert.public_bytes(serialization.Encoding.DER)
 
@@ -230,7 +279,8 @@ class ConfidentialMockFixtureGenerator:
             "digest": "SHA384",
             "pcrs": {0: bytes.fromhex(pcr0_hex), 1: b"\x11" * 48, 2: b"\x22" * 48},
             "certificate": leaf_cert_der,
-            "cabundle": [],
+            # Like a real document: the root first, then any intermediates.
+            "cabundle": [root_cert.public_bytes(serialization.Encoding.DER)],
             "user_data": user_data,
             "nonce": nonce,
         }
@@ -261,7 +311,15 @@ class ConfidentialMockFixtureGenerator:
         tampered_pubkey: bool = False,
     ) -> bytes:
         # Build credCert with/without Apple App Attest OID
-        ca_key = ec.generate_private_key(ec.SECP256R1(), default_backend())
+        root_key, root_cert = cls._test_root("apple")
+        ca_key = ec.generate_private_key(ec.SECP384R1(), default_backend())
+        ca_cert = cls._make_ca(
+            "Test App Attestation CA 1",
+            ca_key,
+            root_cert.subject.get_attributes_for_oid(NameOID.COMMON_NAME)[0].value,
+            root_key,
+            hashes.SHA384(),
+        )
         attested_key = ec.generate_private_key(ec.SECP256R1(), default_backend())
 
         # If matching, use ephemeral_pubkey_der as the certified pubkey (or attested_key)
@@ -275,7 +333,7 @@ class ConfidentialMockFixtureGenerator:
         builder = (
             x509.CertificateBuilder()
             .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Apple App Attest Leaf")]))
-            .issuer_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Apple App Attest CA")]))
+            .issuer_name(ca_cert.subject)
             .public_key(pubkey_to_certify)
             .serial_number(x509.random_serial_number())
             .not_valid_before(now - datetime.timedelta(days=1))
@@ -302,7 +360,7 @@ class ConfidentialMockFixtureGenerator:
         attestation_dict = {
             "fmt": "apple-appattest",
             "attStmt": {
-                "credCert": cred_cert_der,
+                "x5c": [cred_cert_der, ca_cert.public_bytes(serialization.Encoding.DER)],
                 "receipt": b"mock_receipt_data_from_apple",
             },
             "authData": auth_data,

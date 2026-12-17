@@ -11,7 +11,7 @@ import os
 import struct
 import sys
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from cryptography import x509
 from cryptography.exceptions import InvalidSignature
@@ -21,6 +21,13 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
 
 from agent_tee_attestation.cbor import CBORDecoder, create_cose_sig_structure
+from agent_tee_attestation.pki import (
+    AWS_NITRO_ROOT_G1_PEM,
+    CertLike,
+    ChainError,
+    load_certificates,
+    verify_chain,
+)
 from agent_tee_attestation.types import (
     AttestationReport,
     Finding,
@@ -38,8 +45,22 @@ class ConfidentialAttestationEngine:
     # treated as forged rather than as ordinary clock drift.
     MAX_CLOCK_SKEW_SECONDS = 60.0
 
-    def __init__(self):
-        pass
+    def __init__(
+        self,
+        trusted_nitro_roots: Optional[Iterable[CertLike]] = None,
+        trusted_apple_roots: Optional[Iterable[CertLike]] = None,
+    ):
+        """Create an engine with the roots that signed evidence must chain to.
+
+        Nitro documents are checked against the AWS Nitro Enclaves Root G1
+        unless other roots are given. No Apple root ships with this package,
+        so App Attest evidence is only accepted once the Apple App
+        Attestation Root CA is passed as ``trusted_apple_roots``.
+        """
+        self.trusted_nitro_roots = load_certificates(
+            [AWS_NITRO_ROOT_G1_PEM] if trusted_nitro_roots is None else trusted_nitro_roots
+        )
+        self.trusted_apple_roots = load_certificates(trusted_apple_roots or [])
 
     # ---------------------------------------------------------------------
     # 1. Intel TDX Parser & Verifier
@@ -230,7 +251,13 @@ class ConfidentialAttestationEngine:
         counter = struct.unpack(">I", auth_data[33:37])[0]
         aaguid = auth_data[37:53] if len(auth_data) >= 53 else b""
 
-        cred_cert_der = att_stmt.get("credCert", b"")
+        # App Attest puts the credential certificate first in attStmt.x5c and
+        # the intermediate after it; older bundles here used credCert.
+        x5c = att_stmt.get("x5c") or []
+        if not isinstance(x5c, list):
+            raise ValueError("Apple attStmt.x5c must be a list of certificates")
+        cred_cert_der = x5c[0] if x5c else att_stmt.get("credCert", b"")
+        intermediates_der = list(x5c[1:])
         receipt = att_stmt.get("receipt", b"")
 
         return {
@@ -240,6 +267,7 @@ class ConfidentialAttestationEngine:
             "counter": counter,
             "aaguid": aaguid.hex(),
             "cred_cert_der": cred_cert_der,
+            "intermediates_der": intermediates_der,
             "receipt": receipt,
             "auth_data": auth_data,
         }
@@ -309,6 +337,29 @@ class ConfidentialAttestationEngine:
             return False, f"Unscrubbed dirty memory detected at byte offset {non_zero_indices[0]} (sample: {leak_sample})"
 
         return True, None
+
+    @staticmethod
+    def _untrusted_chain_finding(platform: TEEPlatform, reason: str) -> Finding:
+        root = {
+            TEEPlatform.AWS_NITRO: "the AWS Nitro Enclaves Root G1",
+            TEEPlatform.APPLE_SECURE_ENCLAVE: "the Apple App Attestation Root CA",
+        }.get(platform, "a trusted root")
+        return Finding(
+            id="TEE-014",
+            title="Attestation Certificate Chain Not Trusted",
+            severity="CRITICAL",
+            cvss_score=9.8,
+            platform=platform.value,
+            description=(
+                f"The signing certificate does not chain to {root}, so anyone could have "
+                f"produced this evidence: {reason}"
+            ),
+            evidence=reason,
+            remediation=(
+                f"Accept only evidence whose certificate chain ends at {root}; pass that root "
+                "to ConfidentialAttestationEngine if it is not configured."
+            ),
+        )
 
     @staticmethod
     def _unverified_signature_finding(platform: TEEPlatform) -> Finding:
@@ -639,8 +690,14 @@ class ConfidentialAttestationEngine:
                         raise ValueError(f"signing key is {type(pubkey).__name__}, expected an EC key")
                     der_signature = self._cose_ecdsa_signature_to_der(parsed["signature"], pubkey)
                     pubkey.verify(der_signature, sig_structure, ec.ECDSA(hashes.SHA384()))
+                    cabundle = parsed["cabundle"]
+                    if not isinstance(cabundle, list):
+                        raise ChainError("cabundle must be a list of certificates")
+                    verify_chain(leaf_cert, load_certificates(cabundle), self.trusted_nitro_roots)
                     report.valid_signature = True
                     report.tcb_status = TCBStatus.UP_TO_DATE
+                except ChainError as err:
+                    report.findings.append(self._untrusted_chain_finding(platform, str(err)))
                 except Exception as err:
                     reason = str(err) or type(err).__name__
                     report.findings.append(
@@ -700,8 +757,18 @@ class ConfidentialAttestationEngine:
                                 )
                             )
                         else:
-                            report.valid_signature = True
-                            report.tcb_status = TCBStatus.UP_TO_DATE
+                            try:
+                                verify_chain(
+                                    leaf_cert,
+                                    load_certificates(parsed["intermediates_der"]),
+                                    self.trusted_apple_roots,
+                                )
+                                report.valid_signature = True
+                                report.tcb_status = TCBStatus.UP_TO_DATE
+                            except ChainError as chain_err:
+                                report.findings.append(
+                                    self._untrusted_chain_finding(platform, str(chain_err))
+                                )
 
                         # 3. ClientDataHash Binding Check
                         if ephemeral_pubkey_bytes:

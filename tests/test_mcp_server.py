@@ -25,7 +25,15 @@ def test_mcp_create_server_import_error():
         assert "fastmcp is required" in str(exc_info.value)
 
 
-def test_tool_attest_verify_quote_valid():
+def test_tool_attest_verify_quote_valid(monkeypatch):
+    from agent_tee_attestation import mcp_server
+    from agent_tee_attestation.engine import ConfidentialAttestationEngine
+
+    monkeypatch.setattr(
+        mcp_server,
+        "_ENGINE",
+        ConfidentialAttestationEngine(**ConfidentialMockFixtureGenerator.trusted_roots()),
+    )
     _priv, pubkey_der, pubkey_pem = ConfidentialMockFixtureGenerator.generate_ephemeral_keypair()
     quote = ConfidentialMockFixtureGenerator.create_aws_nitro_cose(ephemeral_pubkey_der=pubkey_der)
     quote_b64 = base64.b64encode(quote).decode("ascii")
@@ -110,3 +118,20 @@ def test_tool_attest_get_platform_specs():
     assert "amd_sev_snp" in specs
     assert "aws_nitro" in specs
     assert "apple_secure_enclave" in specs
+
+
+def test_tool_attest_verify_quote_rejects_mock_with_default_roots():
+    # The default server trusts only the real AWS root, so mock quotes made by
+    # tool_attest_generate_mock_quote cannot pass as genuine.
+    _priv, pubkey_der, pubkey_pem = ConfidentialMockFixtureGenerator.generate_ephemeral_keypair()
+    quote = ConfidentialMockFixtureGenerator.create_aws_nitro_cose(ephemeral_pubkey_der=pubkey_der)
+    res = json.loads(
+        tool_attest_verify_quote(
+            platform="aws_nitro",
+            quote_base64=base64.b64encode(quote).decode("ascii"),
+            ephemeral_pubkey_pem=pubkey_pem.decode("utf-8"),
+        )
+    )
+    assert res["valid_signature"] is False
+    assert res["is_secure"] is False
+    assert "TEE-014" in [f["id"] for f in res["findings"]]

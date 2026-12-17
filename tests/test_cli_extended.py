@@ -1,6 +1,19 @@
 """Unit tests for agent-tee-attestation CLI arguments and help."""
 
+import json
+
+from cryptography.hazmat.primitives import serialization
+
 from agent_tee_attestation.cli import main
+from agent_tee_attestation.fixtures import ConfidentialMockFixtureGenerator
+
+
+def _write_fixture_nitro_root(tmp_path):
+    root = ConfidentialMockFixtureGenerator.trusted_roots()["trusted_nitro_roots"][0]
+    path = str(tmp_path / "nitro_root.pem")
+    with open(path, "wb") as f:
+        f.write(root.public_bytes(serialization.Encoding.PEM))
+    return path
 
 
 def test_cli_help_invocation():
@@ -51,6 +64,7 @@ def test_cli_direct_execution_with_clean_and_vuln_quotes(tmp_path, capsys):
     quote = ConfidentialMockFixtureGenerator.create_aws_nitro_cose(ephemeral_pubkey_der=pubkey_der)
     with open(q_file, "wb") as f:
         f.write(quote)
+    root_file = _write_fixture_nitro_root(tmp_path)
 
     # 1. Direct text report execution
     code = main([
@@ -59,6 +73,7 @@ def test_cli_direct_execution_with_clean_and_vuln_quotes(tmp_path, capsys):
         "--pubkey-file", k_file,
         "--audit-mem-file", mem_file,
         "--nizk-file", nizk_file,
+        "--nitro-root", root_file,
     ])
     assert code == 0
     out = capsys.readouterr().out
@@ -70,6 +85,7 @@ def test_cli_direct_execution_with_clean_and_vuln_quotes(tmp_path, capsys):
         "--quote-file", q_file,
         "--platform", "aws_nitro",
         "--pubkey-file", k_file,
+        "--nitro-root", root_file,
         "--json",
     ])
     assert code_json == 0
@@ -95,3 +111,30 @@ def test_cli_direct_execution_with_clean_and_vuln_quotes(tmp_path, capsys):
     assert code_veto == 1
     err_veto = capsys.readouterr().err
     assert "RELEASE VETO TRIGGERED" in err_veto
+
+
+def test_cli_default_root_rejects_self_made_nitro_chain(tmp_path, capsys):
+    # Without --nitro-root only the AWS root is trusted, so a document signed
+    # by a certificate chained to any other root is not accepted.
+    _priv, pubkey_der, _pem = ConfidentialMockFixtureGenerator.generate_ephemeral_keypair()
+    q_file = str(tmp_path / "nitro.bin")
+    with open(q_file, "wb") as f:
+        f.write(ConfidentialMockFixtureGenerator.create_aws_nitro_cose(ephemeral_pubkey_der=pubkey_der))
+    code = main(["--quote-file", q_file, "--platform", "aws_nitro", "--json", "--veto"])
+    assert code == 1
+    data = json.loads(capsys.readouterr().out)
+    assert data["valid_signature"] is False
+    assert "TEE-014" in [f["id"] for f in data["findings"]]
+
+
+def test_cli_missing_root_file(tmp_path, capsys):
+    q_file = str(tmp_path / "q.bin")
+    with open(q_file, "wb") as f:
+        f.write(b"\x00")
+    code = main([
+        "--quote-file", q_file,
+        "--platform", "aws_nitro",
+        "--nitro-root", str(tmp_path / "missing.pem"),
+    ])
+    assert code == 2
+    assert "Root certificate file not found" in capsys.readouterr().err

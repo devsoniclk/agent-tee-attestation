@@ -5,6 +5,18 @@ All notable changes to `agent-tee-attestation` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Security
+- AWS Nitro documents now have to chain through `cabundle` to the pinned AWS Nitro Enclaves Root G1. Before, any document whose signature matched the certificate it carried was reported as verified, so a self-made certificate passed.
+- Apple App Attest evidence now has to chain to a configured Apple App Attestation Root CA. Before, a credential certificate with the App Attest extension was enough, whoever issued it. No Apple root ships with the package, so App Attest reports fail until `trusted_apple_roots` (or `--apple-root`) is set.
+- Untrusted chains are reported as the new finding `TEE-014`.
+
+### Added
+- `ConfidentialAttestationEngine(trusted_nitro_roots=..., trusted_apple_roots=...)`, CLI `--nitro-root` and `--apple-root`, and MCP environment variables `AGENT_TEE_NITRO_ROOTS` and `AGENT_TEE_APPLE_ROOTS`.
+- The Apple parser reads the standard `attStmt.x5c` list.
+- `ConfidentialMockFixtureGenerator.trusted_roots()` for tests; fixture evidence now chains to test-only roots.
+
 ## [0.1.0] - 2026-11-19
 
 ### Added
