@@ -124,7 +124,7 @@ def main(args_list: list[str] | None = None) -> int:
         print(f" Debug Isolation       : {'[-] VULNERABLE' if report.debug_allowed else '[+] SECURE'}")
         print(f" Ephemeral Key Bound   : {'[+] VERIFIED' if report.bound_pubkey_verified else '[-] NOT BOUND'}")
         if nizk_bundle:
-            print(f" NIZK Proof Verified   : {'[+] VERIFIED' if report.nizk_proof_verified else '[-] FAILED'}")
+            print(f" NIZK Transcript       : {'[+] CONSISTENT (pairing not checked)' if report.nizk_proof_verified else '[-] FAILED'}")
         if mem_buffer is not None:
             print(f" Memory Scrubbing Audit: {'[+] ZERO LEAKAGE' if report.memory_scrubbed_verified else '[-] LEAK DETECTED'}")
         print("--------------------------------------------------------------------------------")

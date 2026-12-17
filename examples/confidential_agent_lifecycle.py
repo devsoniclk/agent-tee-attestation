@@ -52,7 +52,8 @@ def main():
         post_state_root="0x" + "a" * 64,
     )
     valid_nizk, nizk_err = engine.verify_nizk_execution_proof(nizk_proof)
-    print(f" -> NIZK Proof Validity   : {'VALID' if valid_nizk else f'INVALID: {nizk_err}'}")
+    # Only the fields and Fiat-Shamir transcript are checked, not the Groth16 pairing.
+    print(f" -> NIZK Transcript       : {'CONSISTENT (pairing not checked)' if valid_nizk else f'INVALID: {nizk_err}'}")
 
     # 4. Zero-Leakage Ephemeral Memory Scrubbing Audit
     print("\n[Step 4] Auditing memory scrubber zero-out compliance...")

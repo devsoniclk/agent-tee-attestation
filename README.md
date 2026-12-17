@@ -54,14 +54,14 @@ flowchart TD
    - **Apple Secure Enclave (SEP):** Apple App Attest CBOR bundle decoding (`attStmt.x5c`), Apple Attestation OID `1.2.840.113635.100.8.2`, RP ID hash, and monotonic counter validation. The credential certificate must chain to the Apple App Attestation Root CA. That root does not ship with this package: download `Apple_App_Attestation_Root_CA.pem` from Apple's certificate authority page and pass it as `trusted_apple_roots` (or `--apple-root`); until then App Attest evidence reports `TEE-014` and `valid_signature=False`. The App Attest nonce (`SHA-256(authData || clientDataHash)` in the credential certificate) is not checked yet.
 
 2. **Non-Interactive Zero-Knowledge (NIZK) Execution Integrity:**
-   - Groth16/BN254 proof verification binding prompt commitments, pre-state roots, post-state roots, and execution step counts.
-   - Fiat-Shamir transcript hash integrity verification preventing proof tampering or step omission.
+   - Checks that a proof bundle names an authorised `agent-integrity-v*` circuit, carries the prompt commitment and post-state root, and that its Fiat-Shamir `transcript_hash` matches those inputs and the proof elements. A bundle without a transcript fails.
+   - The Groth16 pairing is **not** checked, so anyone who knows the inputs can build a bundle that passes. A passing bundle adds the `TEE-015` finding (MEDIUM) to the report; verify the proof with a Groth16 verifier and the circuit's verification key before relying on it.
 
 3. **Cryptographic Zero-Leakage Ephemeral Memory Scrubbing:**
    - Two-pass constant-time volatile memory scrubbing: Pass 1 overwrites sensitive scratch buffers with cryptographically secure hardware entropy (`os.urandom`), and Pass 2 executes a zero-wipe with memory barriers to prevent DRAM capacitor charge remanence and cold-boot extraction.
 
 4. **Release Veto Gate (CVSS v3.1 Security Model):**
-   - 13 formal vulnerability patterns (TEE-001 through TEE-013) with automated CLI veto exit codes (`exit 1`) for CI/CD gates and security release checks.
+   - Formal vulnerability patterns (TEE-001 through TEE-015) with automated CLI veto exit codes (`exit 1`) for CI/CD gates and security release checks.
 
 5. **Model Context Protocol (MCP) Integration:**
    - Full JSON-RPC tool suite for LLMs to verify hardware quotes, inspect enclave specifications, validate NIZK proofs, and audit memory dumps.
@@ -84,6 +84,8 @@ flowchart TD
 | **TEE-011** | Insecure Live Migration Policy | **HIGH** | **7.8** | Clear SEV-SNP migration policy bit 18 for stationary agent pods |
 | **TEE-012** | NIZK Execution Proof Failure | **CRITICAL** | **9.8** | Validate proof pairing commitments and Fiat-Shamir transcript |
 | **TEE-013** | Unscrubbed Dirty Memory Remanence | **HIGH** | **8.6** | Enforce constant-time two-pass memory scrubbing (`explicit_bzero`) |
+| **TEE-014** | Attestation Certificate Chain Not Trusted | **CRITICAL** | **9.8** | Accept only evidence that chains to the vendor root (`--nitro-root`, `--apple-root`) |
+| **TEE-015** | NIZK Proof Pairing Not Checked | MEDIUM | 5.3 | Verify the Groth16 proof with the circuit's verification key before relying on it |
 
 ---
 
@@ -202,7 +204,7 @@ When launched as an MCP server (`agent_tee_attestation.mcp_server`), the followi
 | Tool Name | Parameters | Description |
 | :--- | :--- | :--- |
 | `attest_verify_quote` | `platform`, `quote_base64`, `expected_measurement`, `ephemeral_pubkey_pem`, `expected_nonce` | Verifies binary hardware attestation quote. |
-| `attest_verify_nizk` | `proof_bundle_json` | Validates NIZK Groth16 execution integrity proof. |
+| `attest_verify_nizk` | `proof_bundle_json` | Checks an execution proof bundle's fields and Fiat-Shamir transcript (the Groth16 pairing is not checked). |
 | `attest_audit_memory` | `buffer_hex` | Audits memory buffer to verify zero secret remanence. |
 | `attest_generate_mock_quote` | `platform`, `debug_mode` | Generates mathematically valid mock quotes for local testing. |
 | `attest_get_platform_specs` | _none_ | Returns hardware register widths, formats, and CVSS threat models. |

@@ -78,7 +78,11 @@ def test_cli_direct_execution_with_clean_and_vuln_quotes(tmp_path, capsys):
     assert code == 0
     out = capsys.readouterr().out
     assert "CONFIDENTIAL AGENT TEE ATTESTATION" in out
-    assert "Zero vulnerabilities detected" in out
+    # The proof's transcript checks out, but its pairing is not verified, so
+    # the report says so instead of claiming zero findings.
+    assert "NIZK Transcript       : [+] CONSISTENT (pairing not checked)" in out
+    assert "[MEDIUM] TEE-015: NIZK Proof Pairing Not Checked" in out
+    assert "Zero vulnerabilities detected" not in out
 
     # 2. Direct JSON execution
     code_json = main([

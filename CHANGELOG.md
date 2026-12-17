@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - AWS Nitro documents now have to chain through `cabundle` to the pinned AWS Nitro Enclaves Root G1. Before, any document whose signature matched the certificate it carried was reported as verified, so a self-made certificate passed.
 - Apple App Attest evidence now has to chain to a configured Apple App Attestation Root CA. Before, a credential certificate with the App Attest extension was enough, whoever issued it. No Apple root ships with the package, so App Attest reports fail until `trusted_apple_roots` (or `--apple-root`) is set.
 - Untrusted chains are reported as the new finding `TEE-014`.
+- The NIZK check no longer passes a proof bundle that has no `transcript_hash`; before, such a bundle passed with nothing checked. Fields of the wrong type now fail with a message instead of raising.
+- A NIZK bundle that passes now adds the finding `TEE-015` (MEDIUM): only its fields and Fiat-Shamir transcript were checked, not the Groth16 pairing, so it does not prove the agent ran the circuit. The CLI and MCP tool say the same. The docs no longer describe this as Groth16 proof verification.
 - The CBOR decoder is now strict about untrusted input. A truncated byte or text string used to come back silently shortened, and truncated lengths raised `IndexError` or `struct.error` instead of `ValueError`. Invalid UTF-8 was replaced instead of rejected, a repeated map key silently kept the last value, and deep nesting ended in `RecursionError`. Each of these now raises `ValueError`. Nitro and App Attest documents with bytes after the CBOR item are rejected.
 
 ### Added
