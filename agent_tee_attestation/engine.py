@@ -279,17 +279,29 @@ class ConfidentialAttestationEngine:
     @staticmethod
     def verify_nizk_execution_proof(proof_bundle: Dict[str, Any]) -> Tuple[bool, Optional[str]]:
         """
-        Verifies Non-Interactive Zero-Knowledge (NIZK) execution integrity proof
-        ensuring the autonomous agent's model reasoning, system prompt compliance,
-        and state transition followed the attested cryptographic circuit.
+        Check the shape of an execution proof bundle and its Fiat-Shamir transcript.
+
+        This confirms that the bundle names an authorised circuit, carries the
+        prompt commitment and post-state root, and that ``transcript_hash``
+        matches those inputs and the proof elements. It does NOT run the Groth16
+        pairing check, so anyone who knows the inputs can produce a bundle that
+        passes. Treat a pass as "well formed and consistent", not as proof that
+        the agent ran the circuit.
         """
+        if not isinstance(proof_bundle, dict):
+            return False, "NIZK proof bundle must be a JSON object"
+
         circuit_id = proof_bundle.get("circuit_id")
-        public_inputs = proof_bundle.get("public_inputs", {})
-        proof_data = proof_bundle.get("proof_data", {})
+        public_inputs = proof_bundle.get("public_inputs")
+        proof_data = proof_bundle.get("proof_data")
         transcript_hash = proof_bundle.get("transcript_hash")
 
         if not circuit_id or not public_inputs or not proof_data:
             return False, "Missing mandatory NIZK proof fields (circuit_id, public_inputs, or proof_data)"
+        if not isinstance(circuit_id, str):
+            return False, "circuit_id must be a string"
+        if not isinstance(public_inputs, dict) or not isinstance(proof_data, dict):
+            return False, "public_inputs and proof_data must be JSON objects"
 
         # Check circuit authorization
         if not circuit_id.startswith("agent-integrity-v"):
@@ -300,24 +312,51 @@ class ConfidentialAttestationEngine:
         state_root = public_inputs.get("post_state_root")
         if not prompt_hash or not state_root:
             return False, "Public inputs missing prompt_commitment or post_state_root"
+        if not isinstance(prompt_hash, str) or not isinstance(state_root, str):
+            return False, "prompt_commitment and post_state_root must be strings"
 
-        # Verify mathematical consistency of proof elements (A, B, C commitments)
         a_elem = proof_data.get("pi_a")
         b_elem = proof_data.get("pi_b")
         c_elem = proof_data.get("pi_c")
 
         if not a_elem or not b_elem or not c_elem:
             return False, "Incomplete pairing elements in NIZK proof"
+        if not all(isinstance(e, str) for e in (a_elem, b_elem, c_elem)):
+            return False, "Pairing elements pi_a, pi_b and pi_c must be strings"
 
-        # Verify Fiat-Shamir challenge consistency
+        # A bundle without a transcript used to pass with nothing checked.
+        if not transcript_hash:
+            return False, "Missing Fiat-Shamir transcript_hash"
+        if not isinstance(transcript_hash, str):
+            return False, "transcript_hash must be a string"
+
         recomputed_challenge = hashlib.sha256(
             f"{circuit_id}:{prompt_hash}:{state_root}:{a_elem[:16]}:{b_elem[:16]}:{c_elem[:16]}".encode()
         ).hexdigest()
 
-        if transcript_hash and transcript_hash.lower() != recomputed_challenge.lower():
+        if transcript_hash.lower() != recomputed_challenge.lower():
             return False, f"Fiat-Shamir transcript mismatch: {transcript_hash} != {recomputed_challenge}"
 
         return True, None
+
+    @staticmethod
+    def _nizk_pairing_not_checked_finding(platform: TEEPlatform) -> Finding:
+        """Finding added when a proof bundle passes: only its transcript was checked."""
+        return Finding(
+            id="TEE-015",
+            title="NIZK Proof Pairing Not Checked",
+            severity="MEDIUM",
+            cvss_score=5.3,
+            platform=platform.value,
+            description=(
+                "The execution proof bundle is well formed and its Fiat-Shamir transcript matches "
+                "its inputs, but this engine does not run the Groth16 pairing check. Anyone who "
+                "knows the prompt commitment and state root can build a bundle that passes, so it "
+                "does not show that the agent ran the circuit."
+            ),
+            evidence="nizk_proof_verified=True means transcript consistent; pairing check not implemented",
+            remediation="Verify the proof with a Groth16 verifier and the circuit's verification key before relying on it.",
+        )
 
     # ---------------------------------------------------------------------
     # 6. Ephemeral Memory Scrubbing & Zero-Leakage Audit
@@ -817,7 +856,9 @@ class ConfidentialAttestationEngine:
             if nizk_proof_bundle:
                 nizk_ok, nizk_err = self.verify_nizk_execution_proof(nizk_proof_bundle)
                 report.nizk_proof_verified = nizk_ok
-                if not nizk_ok:
+                if nizk_ok:
+                    report.findings.append(self._nizk_pairing_not_checked_finding(platform))
+                else:
                     report.findings.append(
                         Finding(
                             id="TEE-012",

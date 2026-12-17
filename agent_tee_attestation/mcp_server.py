@@ -60,14 +60,21 @@ def tool_attest_verify_quote(
 
 
 def tool_attest_verify_nizk(proof_bundle_json: str) -> str:
-    """Verify an agent Non-Interactive Zero-Knowledge (NIZK) execution integrity proof."""
+    """Check an execution proof bundle's fields and Fiat-Shamir transcript.
+
+    The Groth16 pairing is not checked, so a valid result means the bundle is
+    well formed and consistent, not that the proof is sound.
+    """
     try:
         bundle = json.loads(proof_bundle_json)
     except Exception as e:
         return json.dumps({"error": f"Invalid JSON proof bundle: {e}"})
 
     valid, err = ConfidentialAttestationEngine.verify_nizk_execution_proof(bundle)
-    return json.dumps({"valid": valid, "error": err}, indent=2)
+    return json.dumps(
+        {"valid": valid, "error": err, "checked": "fields and transcript; pairing not checked"},
+        indent=2,
+    )
 
 
 def tool_attest_audit_memory(buffer_hex: str) -> str:
