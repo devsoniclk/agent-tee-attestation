@@ -20,7 +20,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
 
-from agent_tee_attestation.cbor import CBORDecoder, create_cose_sig_structure
+from agent_tee_attestation.cbor import create_cose_sig_structure, loads as cbor_loads
 from agent_tee_attestation.pki import (
     AWS_NITRO_ROOT_G1_PEM,
     CertLike,
@@ -195,14 +195,16 @@ class ConfidentialAttestationEngine:
     # 3. AWS Nitro Enclaves Parser & Verifier
     # ---------------------------------------------------------------------
     def parse_aws_nitro_document(self, raw_cose: bytes) -> Dict[str, Any]:
-        decoder = CBORDecoder(raw_cose)
-        cose_obj = decoder.decode()
+        cose_obj = cbor_loads(raw_cose)
         if not isinstance(cose_obj, list) or len(cose_obj) != 4:
             raise ValueError("Invalid COSE_Sign1 structure for AWS Nitro Enclave")
 
         protected_header_bytes, unprotected_header, payload_bytes, signature = cose_obj
-        payload_decoder = CBORDecoder(payload_bytes)
-        payload = payload_decoder.decode()
+        if not isinstance(payload_bytes, bytes) or not isinstance(signature, bytes):
+            raise ValueError("COSE_Sign1 payload and signature must be byte strings")
+        payload = cbor_loads(payload_bytes)
+        if not isinstance(payload, dict):
+            raise ValueError("AWS Nitro attestation payload must be a CBOR map")
 
         pcrs = {}
         if "pcrs" in payload and isinstance(payload["pcrs"], dict):
@@ -234,8 +236,7 @@ class ConfidentialAttestationEngine:
         Contains 'fmt': 'apple-appattest', 'attStmt': {'credCert': b'...', 'receipt': b'...'},
         and 'authData': 37+ bytes (RP ID Hash [32], Flags [1], Counter [4], AAGUID [16], CredId, etc.)
         """
-        decoder = CBORDecoder(raw_attestation)
-        obj = decoder.decode()
+        obj = cbor_loads(raw_attestation)
         if not isinstance(obj, dict):
             raise ValueError("Invalid Apple Secure Enclave attestation bundle")
 

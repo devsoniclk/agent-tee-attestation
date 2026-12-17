@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from agent_tee_attestation.cbor import CBORDecoder, create_cose_sig_structure
+from agent_tee_attestation.cbor import CBORDecoder, create_cose_sig_structure, loads as cbor_loads
 from agent_tee_attestation.engine import ConfidentialAttestationEngine
 from agent_tee_attestation.fixtures import ConfidentialMockFixtureGenerator
 from agent_tee_attestation.runtime import ConfidentialAgentRuntime
@@ -23,6 +23,7 @@ __all__ = [
     "Finding",
     "AttestationReport",
     "CBORDecoder",
+    "cbor_loads",
     "create_cose_sig_structure",
     "__version__",
 ]
