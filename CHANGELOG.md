@@ -11,11 +11,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - AWS Nitro documents now have to chain through `cabundle` to the pinned AWS Nitro Enclaves Root G1. Before, any document whose signature matched the certificate it carried was reported as verified, so a self-made certificate passed.
 - Apple App Attest evidence now has to chain to a configured Apple App Attestation Root CA. Before, a credential certificate with the App Attest extension was enough, whoever issued it. No Apple root ships with the package, so App Attest reports fail until `trusted_apple_roots` (or `--apple-root`) is set.
 - Untrusted chains are reported as the new finding `TEE-014`.
+- The CBOR decoder is now strict about untrusted input. A truncated byte or text string used to come back silently shortened, and truncated lengths raised `IndexError` or `struct.error` instead of `ValueError`. Invalid UTF-8 was replaced instead of rejected, a repeated map key silently kept the last value, and deep nesting ended in `RecursionError`. Each of these now raises `ValueError`. Nitro and App Attest documents with bytes after the CBOR item are rejected.
 
 ### Added
 - `ConfidentialAttestationEngine(trusted_nitro_roots=..., trusted_apple_roots=...)`, CLI `--nitro-root` and `--apple-root`, and MCP environment variables `AGENT_TEE_NITRO_ROOTS` and `AGENT_TEE_APPLE_ROOTS`.
 - The Apple parser reads the standard `attStmt.x5c` list.
 - `ConfidentialMockFixtureGenerator.trusted_roots()` for tests; fixture evidence now chains to test-only roots.
+- `cbor_loads()` decodes exactly one CBOR item. The decoder now reads half, single and double precision floats.
 
 ## [0.1.0] - 2026-11-19
 
