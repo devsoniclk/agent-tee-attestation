@@ -199,7 +199,13 @@ print(f"Memory Scrubbing: PASS (Zero residual bytes in scratch RAM)")
 
 ## Model Context Protocol (MCP) Tools
 
-When launched as an MCP server (`agent_tee_attestation.mcp_server`), the following tools are available to AI models:
+Install the `mcp` extra and start the server over stdio with:
+
+```bash
+python -m agent_tee_attestation.mcp_server
+```
+
+The following tools are then available to AI models:
 
 | Tool Name | Parameters | Description |
 | :--- | :--- | :--- |

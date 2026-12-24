@@ -135,3 +135,40 @@ def test_tool_attest_verify_quote_rejects_mock_with_default_roots():
     assert res["valid_signature"] is False
     assert res["is_secure"] is False
     assert "TEE-014" in [f["id"] for f in res["findings"]]
+
+
+def test_running_module_starts_the_server(tmp_path):
+    """python -m agent_tee_attestation.mcp_server must start the stdio server."""
+    import os
+    import subprocess
+    import sys
+
+    import agent_tee_attestation
+
+    # A stand-in for fastmcp, so the test needs neither the package nor stdio.
+    (tmp_path / "fastmcp.py").write_text(
+        "class FastMCP:\n"
+        "    def __init__(self, name):\n"
+        "        self.name, self.tools = name, []\n"
+        "    def tool(self, name=None):\n"
+        "        def register(fn):\n"
+        "            self.tools.append(name)\n"
+        "            return fn\n"
+        "        return register\n"
+        "    def run(self):\n"
+        "        print('RUN', self.name, ' '.join(sorted(self.tools)))\n"
+    )
+    package_root = os.path.dirname(os.path.dirname(agent_tee_attestation.__file__))
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join([str(tmp_path), package_root]))
+    env.pop("AGENT_TEE_NITRO_ROOTS", None)
+    env.pop("AGENT_TEE_APPLE_ROOTS", None)
+    result = subprocess.run(
+        [sys.executable, "-m", "agent_tee_attestation.mcp_server"],
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=60,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "RUN agent-tee-attestation attest_audit_memory" in result.stdout

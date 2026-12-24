@@ -169,3 +169,7 @@ def run_mcp_server() -> None:
     """Run MCP server over stdio transport."""
     server = create_mcp_server()
     server.run()
+
+
+if __name__ == "__main__":
+    run_mcp_server()
