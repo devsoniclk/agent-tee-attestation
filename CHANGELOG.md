@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An expected value that the platform's checks never compare now adds a HIGH finding ("Expected Nonce Not Checked", "Expected Measurement Not Checked" or "Expected RTMR0 Not Checked"). This covers `expected_nonce` for App Attest, TDX and SEV-SNP, `expected_measurement` for App Attest and `expected_rtmr0` outside TDX. Before, these were ignored, so App Attest evidence passed `--veto` with `--expected-nonce` set although no nonce was compared.
 
 ### Fixed
+- SEV-SNP reports are now read with the ATTESTATION_REPORT layout from the AMD SEV-SNP ABI. `REPORTED_TCB`, `CHIP_ID` and `COMMITTED_TCB` were read 32 bytes too early, because `REPORT_ID_MA` was missing, so `chip_id` held part of the TCB and reserved bytes. The chip ID now also appears in the report (`AttestationReport.chip_id` and the JSON output), where it was always `null`, and `smt_allowed` reads policy bit 16 instead of the reserved bit 17.
 - `python -m agent_tee_attestation.mcp_server` now starts the MCP server. Before, the module had no entry point, so the command exited at once without serving anything.
 
 ### Added
