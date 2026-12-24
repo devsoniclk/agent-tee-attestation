@@ -117,13 +117,21 @@ def _signed_by(cert: x509.Certificate, issuer: x509.Certificate) -> bool:
     return True
 
 
-def _require_ca(cert: x509.Certificate) -> None:
+def _require_ca(cert: x509.Certificate, cas_below: int) -> None:
+    """Check that cert may issue a path with ``cas_below`` CA certificates under it."""
     try:
         bc = cert.extensions.get_extension_for_class(x509.BasicConstraints).value
     except x509.ExtensionNotFound:
         raise ChainError(f"issuing certificate {_name(cert)} has no basicConstraints extension") from None
     if not bc.ca:
         raise ChainError(f"issuing certificate {_name(cert)} is not a CA")
+    # RFC 5280 section 4.2.1.9: pathLenConstraint caps how many CA
+    # certificates may follow this one in the path, the leaf not counted.
+    if bc.path_length is not None and cas_below > bc.path_length:
+        raise ChainError(
+            f"issuing certificate {_name(cert)} allows {bc.path_length} CA certificates below it, "
+            f"the path has {cas_below}"
+        )
 
 
 def verify_chain(
@@ -135,7 +143,8 @@ def verify_chain(
     """Check that leaf chains through intermediates to one of trust_anchors.
 
     Every certificate on the path must be valid at ``at`` (default: now),
-    each issuer must be a CA, and every signature must verify. Returns the
+    each issuer must be a CA whose path length limit the path respects, and
+    every signature must verify. Returns the
     path from leaf to anchor. Raises ChainError otherwise.
     """
     if not trust_anchors:
@@ -167,7 +176,8 @@ def verify_chain(
             raise ChainError(
                 f"no trusted issuer found for {_name(current)} (issuer {current.issuer.rfc4514_string()})"
             )
-        _require_ca(issuer)
+        # Everything on the path so far except the leaf is a CA below issuer.
+        _require_ca(issuer, cas_below=len(path) - 1)
         _check_time(issuer, at)
         used.add(fingerprint(issuer))
         path.append(issuer)
