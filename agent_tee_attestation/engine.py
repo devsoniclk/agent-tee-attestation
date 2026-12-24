@@ -870,7 +870,9 @@ class ConfidentialAttestationEngine:
             # -----------------------------------------------------------------
             # Optional Verification: NIZK Execution Proofs
             # -----------------------------------------------------------------
-            if nizk_proof_bundle:
+            # An empty bundle ({} or []) is still a bundle that must fail, not
+            # a reason to skip the check.
+            if nizk_proof_bundle is not None:
                 nizk_ok, nizk_err = self.verify_nizk_execution_proof(nizk_proof_bundle)
                 report.nizk_proof_verified = nizk_ok
                 if nizk_ok:
