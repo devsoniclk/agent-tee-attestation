@@ -130,11 +130,13 @@ agent-tee-attestation \
   --apple-root /path/to/Apple_App_Attestation_Root_CA.pem \
   --json
 
-# 4. Full Audit (AWS Nitro COSE + NIZK Proof + Memory Dump)
+# 4. Full Audit (AWS Nitro COSE + NIZK Proof + Memory Dump), rejecting
+#    documents signed more than 5 minutes ago (the default limit is 3600 s)
 agent-tee-attestation \
   --quote-file /path/to/nitro_cose.bin \
   --platform aws_nitro \
   --expected-nonce my_challenge_nonce \
+  --max-quote-age 300 \
   --nizk-file /path/to/nizk_proof.json \
   --audit-mem-file /path/to/memory_dump.bin \
   --veto \

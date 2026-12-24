@@ -35,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Apple parser reads the standard `attStmt.x5c` list.
 - `ConfidentialMockFixtureGenerator.trusted_roots()` for tests; fixture evidence now chains to test-only roots.
 - `cbor_loads()` decodes exactly one CBOR item. The decoder now reads half, single and double precision floats.
+- CLI `--max-quote-age SECONDS` sets how long ago an AWS Nitro document may have been signed. It was fixed at the engine default of 3600 seconds. The option is rejected for other platforms, whose evidence carries no signed timestamp.
 
 ## [0.1.0] - 2026-11-19
 
