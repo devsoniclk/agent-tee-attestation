@@ -1,9 +1,9 @@
 # agent-tee-attestation
 
 [![CI](https://github.com/devsoniclk/agent-tee-attestation/actions/workflows/ci.yml/badge.svg)](https://github.com/devsoniclk/agent-tee-attestation/actions)
-[![Python 3.9+](https://img.shields.io/badge/python-3.9+-blue.svg)](https://www.python.org/downloads/)
+[![Python 3.10 | 3.11 | 3.12](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12-blue.svg)](https://www.python.org/downloads/)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-66%2F66%20passed%20(100%25)-brightgreen.svg)](tests)
+[![Tests](https://img.shields.io/badge/tests-183%2F183%20passed%20(100%25)-brightgreen.svg)](tests)
 [![Coverage](https://img.shields.io/badge/coverage-94%25-brightgreen.svg)](tests)
 
 > **Hardware-Enforced Confidential Computing & Remote Attestation Framework for Autonomous AI Agents across Intel TDX, AMD SEV-SNP, AWS Nitro Enclaves, and Apple Secure Enclave.**
