@@ -8,4 +8,4 @@
 
 ## Reporting a Vulnerability
 
-If you discover a security vulnerability within `agent-epistemic-verifier`, please send an email to Lakshitha Dananjaya at `dananjayarox01@gmail.com`. All security vulnerabilities will be promptly addressed.
+If you discover a security vulnerability within `agent-tee-attestation`, please send an email to Lakshitha Dananjaya at `dananjayarox01@gmail.com`. All security vulnerabilities will be promptly addressed.
