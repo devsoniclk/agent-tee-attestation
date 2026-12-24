@@ -56,6 +56,13 @@ class AttestationReport:
     report_data_hex: Optional[str] = None
     nonce: Optional[str] = None
     chip_id: Optional[str] = None
+    # Set for AWS Nitro documents: seconds between the signed timestamp and now.
+    quote_age_seconds: Optional[float] = None
+    # Set for Nitro and App Attest evidence once the signing certificate parses.
+    subject: Optional[str] = None
+    issuer: Optional[str] = None
+    # Set for Apple App Attest evidence: the authenticator data sign counter.
+    apple_counter: Optional[int] = None
 
     @property
     def is_secure(self) -> bool:
@@ -84,5 +91,9 @@ class AttestationReport:
             "report_data_hex": self.report_data_hex,
             "nonce": self.nonce,
             "chip_id": self.chip_id,
+            "quote_age_seconds": self.quote_age_seconds,
+            "subject": self.subject,
+            "issuer": self.issuer,
+            "apple_counter": self.apple_counter,
             "is_secure": self.is_secure,
         }
