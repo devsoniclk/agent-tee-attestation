@@ -219,3 +219,34 @@ def test_tool_attest_verify_quote_does_not_drop_stray_characters(monkeypatch):
         tool_attest_verify_quote("aws_nitro", wrapped, ephemeral_pubkey_pem=pubkey_pem.decode("utf-8"))
     )
     assert res["is_secure"] is True
+
+
+@pytest.mark.parametrize("variable", ["AGENT_TEE_NITRO_ROOTS", "AGENT_TEE_APPLE_ROOTS"])
+@pytest.mark.parametrize("contents", [None, b"not a certificate\n"], ids=["missing", "not_a_certificate"])
+def test_mcp_server_names_the_root_variable_it_cannot_load(tmp_path, variable, contents):
+    import os
+    import subprocess
+    import sys
+
+    import agent_tee_attestation
+
+    roots = tmp_path / "roots.pem"
+    if contents is not None:
+        roots.write_bytes(contents)
+    package_root = os.path.dirname(os.path.dirname(agent_tee_attestation.__file__))
+    env = dict(os.environ, PYTHONPATH=package_root)
+    env.pop("AGENT_TEE_NITRO_ROOTS", None)
+    env.pop("AGENT_TEE_APPLE_ROOTS", None)
+    env[variable] = str(roots)
+    result = subprocess.run(
+        [sys.executable, "-c", "import agent_tee_attestation.mcp_server"],
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=60,
+        check=False,
+    )
+    assert result.returncode != 0
+    last_line = result.stderr.strip().splitlines()[-1]
+    assert variable in last_line
+    assert str(roots) in last_line

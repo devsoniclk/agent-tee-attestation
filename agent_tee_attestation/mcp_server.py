@@ -9,15 +9,23 @@ from typing import Any, Dict, Optional
 
 from agent_tee_attestation.engine import ConfidentialAttestationEngine
 from agent_tee_attestation.fixtures import ConfidentialMockFixtureGenerator
+from agent_tee_attestation.pki import load_certificates
 from agent_tee_attestation.types import TEEPlatform
 
 def _roots_from_env(name: str):
-    """Read a PEM bundle named by an environment variable, if it is set."""
+    """Load the root certificates in the file an environment variable names, if it is set."""
     path = os.environ.get(name)
     if not path:
         return None
-    with open(path, "rb") as f:
-        return [f.read()]
+    try:
+        with open(path, "rb") as f:
+            raw = f.read()
+    except OSError as err:
+        raise RuntimeError(f"{name} names {path}, which cannot be read: {err.strerror or err}") from None
+    try:
+        return load_certificates([raw])
+    except ValueError as err:
+        raise RuntimeError(f"{name} names {path}, which does not hold a PEM or DER certificate: {err}") from None
 
 
 # AGENT_TEE_NITRO_ROOTS replaces the built-in AWS Nitro Enclaves Root G1;
