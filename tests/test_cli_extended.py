@@ -183,3 +183,26 @@ def test_cli_memory_audit_reads_whole_dump(tmp_path, capsys):
     captured = capsys.readouterr()
     assert exit_code == 1
     assert "TEE-013" in captured.out
+
+
+def test_cli_veto_rejects_empty_nizk_bundle(tmp_path, capsys):
+    _priv, pubkey_der, _pem = ConfidentialMockFixtureGenerator.generate_ephemeral_keypair()
+    q_file = str(tmp_path / "nitro.bin")
+    with open(q_file, "wb") as f:
+        f.write(ConfidentialMockFixtureGenerator.create_aws_nitro_cose(pubkey_der))
+    nizk_file = str(tmp_path / "nizk.json")
+    with open(nizk_file, "w") as f:
+        f.write("{}")
+    exit_code = main(
+        [
+            "--quote-file", q_file,
+            "--platform", "aws_nitro",
+            "--nitro-root", _write_fixture_nitro_root(tmp_path),
+            "--nizk-file", nizk_file,
+            "--veto",
+        ]
+    )
+    captured = capsys.readouterr()
+    assert exit_code == 1
+    assert "TEE-012" in captured.out
+    assert "NIZK Transcript       : [-] FAILED" in captured.out

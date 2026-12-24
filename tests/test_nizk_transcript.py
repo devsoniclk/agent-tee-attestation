@@ -93,3 +93,11 @@ def test_mcp_tool_says_what_was_checked():
     res = json.loads(tool_attest_verify_nizk(json.dumps(_bundle())))
     assert res["valid"] is True
     assert "pairing not checked" in res["checked"]
+
+
+@pytest.mark.parametrize("bundle", [{}, []])
+def test_empty_bundle_in_report_is_rejected(bundle):
+    engine = ConfidentialAttestationEngine()
+    report = engine.verify(b"\x00" * 640, TEEPlatform.INTEL_TDX, nizk_proof_bundle=bundle)
+    assert report.nizk_proof_verified is False
+    assert "TEE-012" in [f.id for f in report.findings]

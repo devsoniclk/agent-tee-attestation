@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The CBOR decoder is now strict about untrusted input. A truncated byte or text string used to come back silently shortened, and truncated lengths raised `IndexError` or `struct.error` instead of `ValueError`. Invalid UTF-8 was replaced instead of rejected, a repeated map key silently kept the last value, and deep nesting ended in `RecursionError`. Each of these now raises `ValueError`. Nitro and App Attest documents with bytes after the CBOR item are rejected.
 - An App Attest bundle without a credential certificate now gets the finding `TEE-006`. Before, it produced no finding at all, so `--veto` exited 0 and the CLI printed "Zero vulnerabilities detected" for evidence with nothing signed in it.
 - The memory scrubbing audit now checks the whole buffer. It used to look at the first 512 bytes only, so a dump with a key or token after that offset was reported as zero leakage by the engine, the CLI `--audit-mem-file` and the MCP `attest_audit_memory` tool.
+- An empty NIZK proof bundle (`{}` or `[]`, for example a `--nizk-file` that holds `{}`) is now checked and fails with `TEE-012`. Before, the check was skipped, so the report had no NIZK finding and `--veto` exited 0.
 
 ### Added
 - `ConfidentialAttestationEngine(trusted_nitro_roots=..., trusted_apple_roots=...)`, CLI `--nitro-root` and `--apple-root`, and MCP environment variables `AGENT_TEE_NITRO_ROOTS` and `AGENT_TEE_APPLE_ROOTS`.
