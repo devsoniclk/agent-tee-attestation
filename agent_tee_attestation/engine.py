@@ -915,7 +915,12 @@ class ConfidentialAttestationEngine:
                     platform, expected_nonce, expected_measurement, expected_rtmr0
                 )
             )
+        except Exception as ex:
+            report.findings.append(self._decode_exception_finding(platform, ex))
 
+        # The proof and memory checks do not depend on the evidence, so a quote
+        # that fails to parse must not stop them from running and reporting.
+        try:
             # -----------------------------------------------------------------
             # Optional Verification: NIZK Execution Proofs
             # -----------------------------------------------------------------
@@ -961,20 +966,22 @@ class ConfidentialAttestationEngine:
                     )
 
         except Exception as ex:
-            report.findings.append(
-                Finding(
-                    id="TEE-010",
-                    title="Attestation Parsing / Decode Exception",
-                    severity="HIGH",
-                    cvss_score=7.5,
-                    platform=platform.value,
-                    description=f"Fatal exception during quote verification: {str(ex)}",
-                    evidence=str(ex),
-                    remediation="Check binary format compliance with hardware vendor attestation specifications.",
-                )
-            )
+            report.findings.append(self._decode_exception_finding(platform, ex))
 
         return report
+
+    @staticmethod
+    def _decode_exception_finding(platform: TEEPlatform, ex: Exception) -> Finding:
+        return Finding(
+            id="TEE-010",
+            title="Attestation Parsing / Decode Exception",
+            severity="HIGH",
+            cvss_score=7.5,
+            platform=platform.value,
+            description=f"Fatal exception during quote verification: {str(ex)}",
+            evidence=str(ex),
+            remediation="Check binary format compliance with hardware vendor attestation specifications.",
+        )
 
     @staticmethod
     def _cose_ecdsa_signature_to_der(signature: bytes, pubkey: ec.EllipticCurvePublicKey) -> bytes:
