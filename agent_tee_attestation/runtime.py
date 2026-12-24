@@ -97,8 +97,10 @@ class ConfidentialAgentRuntime:
         # Execute cryptographic ephemeral memory scrubbing (constant-time zeroing)
         self._scrub_memory_buffer(scratch_buffer)
 
-        # Confirm zero leakage
-        assert all(b == 0 for b in scratch_buffer), "Memory scrubbing failure: Dirty buffer remained!"
+        # Confirm zero leakage. This is a real check rather than an assert,
+        # which python -O strips, so it also runs in optimized deployments.
+        if any(scratch_buffer):
+            raise RuntimeError("Memory scrubbing failure: Dirty buffer remained!")
 
         # Assemble verified output
         output_payload = {
