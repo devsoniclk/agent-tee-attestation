@@ -61,7 +61,7 @@ flowchart TD
    - Two-pass constant-time volatile memory scrubbing: Pass 1 overwrites sensitive scratch buffers with cryptographically secure hardware entropy (`os.urandom`), and Pass 2 executes a zero-wipe with memory barriers to prevent DRAM capacitor charge remanence and cold-boot extraction.
 
 4. **Release Veto Gate (CVSS v3.1 Security Model):**
-   - Formal vulnerability patterns (TEE-001 through TEE-015) with automated CLI veto exit codes (`exit 1`) for CI/CD gates and security release checks.
+   - Formal vulnerability patterns (TEE-001 through TEE-015, see the table below for which ones are checked) with automated CLI veto exit codes (`exit 1`) for CI/CD gates and security release checks.
 
 5. **Model Context Protocol (MCP) Integration:**
    - Full JSON-RPC tool suite for LLMs to verify hardware quotes, inspect enclave specifications, validate NIZK proofs, and audit memory dumps.
@@ -86,6 +86,8 @@ flowchart TD
 | **TEE-013** | Unscrubbed Dirty Memory Remanence | **HIGH** | **8.6** | Enforce constant-time two-pass memory scrubbing (`explicit_bzero`) |
 | **TEE-014** | Attestation Certificate Chain Not Trusted | **CRITICAL** | **9.8** | Accept only evidence that chains to the vendor root (`--nitro-root`, `--apple-root`) |
 | **TEE-015** | NIZK Proof Pairing Not Checked | MEDIUM | 5.3 | Verify the Groth16 proof with the circuit's verification key before relying on it |
+
+The engine reports TEE-001, TEE-002, TEE-004 to TEE-006 and TEE-010 to TEE-015. TEE-003, TEE-007 and TEE-008 are part of the threat model but no check reports them yet, so a report without findings says nothing about TCB currency, shared memory placement or VSOCK ingress. `tcb_status` is `UpToDate` only for Nitro and App Attest evidence whose certificate chain verifies, and `Unknown` for everything else; it is not compared with a TCB level.
 
 ---
 
