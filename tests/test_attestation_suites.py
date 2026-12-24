@@ -506,6 +506,24 @@ class TestConfidentialAgentAttestation(unittest.TestCase):
         report = self.engine.verify(cbor_corrupt, TEEPlatform.APPLE_SECURE_ENCLAVE)
         self.assertIn("TEE-010", [f.id for f in report.findings])
 
+    def test_apple_secure_enclave_missing_credential_certificate_rejected(self):
+        att = ConfidentialMockFixtureGenerator.create_apple_secure_enclave_attestation(
+            ephemeral_pubkey_der=self.pubkey_der,
+            counter=5,
+        )
+        obj = CBORDecoder(att).decode()
+        no_cert = ConfidentialMockFixtureGenerator._encode_cbor(
+            {"fmt": obj["fmt"], "attStmt": {"x5c": []}, "authData": obj["authData"]}
+        )
+        report = self.engine.verify(
+            quote_bytes=no_cert,
+            platform=TEEPlatform.APPLE_SECURE_ENCLAVE,
+            ephemeral_pubkey_bytes=self.pubkey_der,
+        )
+        self.assertFalse(report.valid_signature)
+        self.assertIn("TEE-006", [f.id for f in report.findings])
+        self.assertTrue(report.has_veto_findings)
+
     def test_apple_secure_enclave_corrupt_cbor_bundle(self):
         corrupt = b"\xff\xff\xff\xff"
         report = self.engine.verify(corrupt, TEEPlatform.APPLE_SECURE_ENCLAVE)
