@@ -172,3 +172,12 @@ def test_running_module_starts_the_server(tmp_path):
     )
     assert result.returncode == 0, result.stderr
     assert "RUN agent-tee-attestation attest_audit_memory" in result.stdout
+
+
+def test_platform_specs_give_the_nitro_binding_the_engine_checks():
+    # The engine accepts only SHA-384 of the key in Nitro user_data, so the
+    # specs must not tell callers that SHA-256 works there.
+    specs = json.loads(tool_attest_get_platform_specs())
+    binding = specs["aws_nitro"]["key_binding"]
+    assert "SHA-384" in binding
+    assert "SHA-256" not in binding

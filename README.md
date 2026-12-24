@@ -72,7 +72,7 @@ flowchart TD
 
 | ID | Vulnerability Pattern | Severity | CVSS | Architectural Remediation |
 | :--- | :--- | :---: | :---: | :--- |
-| **TEE-001** | Unbound Ephemeral Key in Report Data | **CRITICAL** | **9.8** | Bind `SHA256(pubkey)` into hardware `REPORT_DATA` / `user_data` |
+| **TEE-001** | Unbound Ephemeral Key in Report Data | **CRITICAL** | **9.8** | Bind `SHA-256(pubkey)` or `SHA-384(pubkey)` into TDX / SEV-SNP `REPORT_DATA`; Nitro `user_data` must hold `SHA-384(pubkey)` |
 | **TEE-002** | Stale / Replayed Quote or Assertion | **HIGH** | **8.1** | Enforce fresh 256-bit challenge nonces and monotonic counters |
 | **TEE-003** | Outdated TCB / Vulnerable Microcode | **HIGH** | **8.8** | Require `TCB_STATUS == UpToDate`; reject outdated microcode |
 | **TEE-004** | Debug Mode Enabled in Enclave Policy | **CRITICAL** | **9.8** | Enforce `td_attributes.debug == 0` and SEV Policy bit 19 == 0 |
@@ -209,7 +209,7 @@ The following tools are then available to AI models:
 
 | Tool Name | Parameters | Description |
 | :--- | :--- | :--- |
-| `attest_verify_quote` | `platform`, `quote_base64`, `expected_measurement`, `ephemeral_pubkey_pem`, `expected_nonce` | Verifies binary hardware attestation quote. |
+| `attest_verify_quote` | `platform`, `quote_base64`, `expected_measurement`, `expected_rtmr0`, `ephemeral_pubkey_pem`, `expected_nonce` | Verifies binary hardware attestation quote. |
 | `attest_verify_nizk` | `proof_bundle_json` | Checks an execution proof bundle's fields and Fiat-Shamir transcript (the Groth16 pairing is not checked). |
 | `attest_audit_memory` | `buffer_hex` | Audits memory buffer to verify zero secret remanence. |
 | `attest_generate_mock_quote` | `platform`, `debug_mode` | Generates mathematically valid mock quotes for local testing. |

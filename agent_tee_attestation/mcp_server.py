@@ -133,7 +133,7 @@ def tool_attest_get_platform_specs() -> str:
             "aws_nitro": {
                 "format": "COSE Sign1 Document (CBOR / RFC 8152)",
                 "measurements": ["PCR0..PCR8 (SHA-384)"],
-                "key_binding": "user_data (SHA-256 or SHA-384)",
+                "key_binding": "user_data (SHA-384 of the public key)",
                 "replay_defense": "Fresh challenge nonce",
             },
             "apple_secure_enclave": {
