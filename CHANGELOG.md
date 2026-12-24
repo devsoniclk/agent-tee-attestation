@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - SEV-SNP reports are now read with the ATTESTATION_REPORT layout from the AMD SEV-SNP ABI. `REPORTED_TCB`, `CHIP_ID` and `COMMITTED_TCB` were read 32 bytes too early, because `REPORT_ID_MA` was missing, so `chip_id` held part of the TCB and reserved bytes. The chip ID now also appears in the report (`AttestationReport.chip_id` and the JSON output), where it was always `null`, and `smt_allowed` reads policy bit 16 instead of the reserved bit 17.
 - `python -m agent_tee_attestation.mcp_server` now starts the MCP server. Before, the module had no entry point, so the command exited at once without serving anything.
+- The MCP server now stops with an error that names the variable and the file when `AGENT_TEE_NITRO_ROOTS` or `AGENT_TEE_APPLE_ROOTS` points to a file that cannot be read or holds no certificate. Before, importing the module failed with a bare `FileNotFoundError` or an ASN.1 `ValueError` that did not say which setting was wrong.
 
 ### Added
 - `ConfidentialAttestationEngine(trusted_nitro_roots=..., trusted_apple_roots=...)`, CLI `--nitro-root` and `--apple-root`, and MCP environment variables `AGENT_TEE_NITRO_ROOTS` and `AGENT_TEE_APPLE_ROOTS`.
