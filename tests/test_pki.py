@@ -270,3 +270,38 @@ def test_apple_parser_reads_x5c_and_legacy_credcert(pubkey_der):
     report = ConfidentialAttestationEngine(**Gen.trusted_roots()).verify(legacy, TEEPlatform.APPLE_SECURE_ENCLAVE)
     assert report.valid_signature is False
     assert "TEE-014" in _ids(report)
+
+
+def _ca_with_path_len(name, key, issuer_name, issuer_key, path_length):
+    return (
+        x509.CertificateBuilder()
+        .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, name)]))
+        .issuer_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, issuer_name)]))
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(NOW - datetime.timedelta(days=1))
+        .not_valid_after(NOW + datetime.timedelta(days=30))
+        .add_extension(x509.BasicConstraints(ca=True, path_length=path_length), critical=True)
+        .sign(issuer_key, hashes.SHA384(), default_backend())
+    )
+
+
+def test_verify_chain_enforces_path_length_constraint():
+    # inter may only issue end-entity certificates, so a CA it issued must
+    # not be able to sign a leaf that chains to the root.
+    rk, ik, sk, lk = _key(), _key(), _key(), _key()
+    root = _cert("root", rk, "root", rk, ca=True)
+    inter = _ca_with_path_len("inter", ik, "root", rk, path_length=0)
+    sub = _cert("sub", sk, "inter", ik, ca=True)
+    leaf = _cert("leaf", lk, "sub", sk)
+    with pytest.raises(ChainError, match="allows 0 CA certificates"):
+        verify_chain(leaf, [sub, inter], [root])
+
+
+def test_verify_chain_accepts_path_within_length_constraint():
+    rk, ik, sk, lk = _key(), _key(), _key(), _key()
+    root = _cert("root", rk, "root", rk, ca=True)
+    inter = _ca_with_path_len("inter", ik, "root", rk, path_length=1)
+    sub = _ca_with_path_len("sub", sk, "inter", ik, path_length=0)
+    leaf = _cert("leaf", lk, "sub", sk)
+    assert verify_chain(leaf, [sub, inter], [root]) == [leaf, sub, inter, root]
