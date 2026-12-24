@@ -601,6 +601,12 @@ class TestConfidentialAgentAttestation(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("byte offset 12", err)
 
+    def test_memory_scrubbing_leak_past_first_512_bytes_detected(self):
+        buf = b"\x00" * 4096 + b"SECRET_API_KEY_LEAK" + b"\x00" * 64
+        ok, err = ConfidentialAttestationEngine.audit_memory_scrubbing(buf)
+        self.assertFalse(ok)
+        self.assertIn("byte offset 4096", err)
+
     # -------------------------------------------------------------------------
     # 7. CLI & Section 10 Release Veto Gate Tests (3 tests)
     # -------------------------------------------------------------------------

@@ -161,3 +161,25 @@ def test_cli_veto_rejects_apple_bundle_without_certificate(tmp_path, capsys):
     assert exit_code == 1
     assert "TEE-006" in captured.out
     assert "Zero vulnerabilities detected" not in captured.out
+
+
+def test_cli_memory_audit_reads_whole_dump(tmp_path, capsys):
+    _priv, pubkey_der, _pem = ConfidentialMockFixtureGenerator.generate_ephemeral_keypair()
+    q_file = str(tmp_path / "nitro.bin")
+    with open(q_file, "wb") as f:
+        f.write(ConfidentialMockFixtureGenerator.create_aws_nitro_cose(pubkey_der))
+    mem_file = str(tmp_path / "mem.bin")
+    with open(mem_file, "wb") as f:
+        f.write(b"\x00" * 8192 + b"sk-live-0123456789")
+    exit_code = main(
+        [
+            "--quote-file", q_file,
+            "--platform", "aws_nitro",
+            "--nitro-root", _write_fixture_nitro_root(tmp_path),
+            "--audit-mem-file", mem_file,
+            "--veto",
+        ]
+    )
+    captured = capsys.readouterr()
+    assert exit_code == 1
+    assert "TEE-013" in captured.out
