@@ -425,6 +425,41 @@ class ConfidentialAttestationEngine:
             remediation="Verify the quote with the vendor verification library (Intel DCAP QVL, AMD snpguest or equivalent) before trusting it.",
         )
 
+    @staticmethod
+    def _unchecked_expectation_findings(
+        platform: TEEPlatform,
+        expected_nonce: str | None,
+        expected_measurement: str | None,
+        expected_rtmr0: str | None,
+    ) -> list[Finding]:
+        """Findings for expected values that this platform's checks never compare."""
+        unchecked = []
+        if expected_nonce and platform != TEEPlatform.AWS_NITRO:
+            unchecked.append(("TEE-002", "Nonce", "expected_nonce", expected_nonce, 8.1))
+        if expected_measurement and platform == TEEPlatform.APPLE_SECURE_ENCLAVE:
+            unchecked.append(("TEE-005", "Measurement", "expected_measurement", expected_measurement, 8.5))
+        if expected_rtmr0 and platform != TEEPlatform.INTEL_TDX:
+            unchecked.append(("TEE-005", "RTMR0", "expected_rtmr0", expected_rtmr0, 8.5))
+        return [
+            Finding(
+                id=finding_id,
+                title=f"Expected {label} Not Checked",
+                severity="HIGH",
+                cvss_score=cvss,
+                platform=platform.value,
+                description=(
+                    f"An expected {label.lower()} was given, but this engine does not compare it "
+                    f"for {platform.value} evidence, so nothing in this report shows it matches."
+                ),
+                evidence=f"{param}={value!r} was not compared",
+                remediation=(
+                    f"Check the {label.lower()} with the vendor's verification tooling, or stop "
+                    "passing it for this platform."
+                ),
+            )
+            for finding_id, label, param, value, cvss in unchecked
+        ]
+
     # ---------------------------------------------------------------------
     # End-to-End Verification Pipeline
     # ---------------------------------------------------------------------
@@ -866,6 +901,15 @@ class ConfidentialAttestationEngine:
                                 remediation="Ensure credCert is DER-encoded X.509 format from Apple App Attest service.",
                             )
                         )
+
+            # A caller who passes an expected value relies on it being compared;
+            # where this platform has nothing to compare it with, say so rather
+            # than report the evidence as if that check had passed.
+            report.findings.extend(
+                self._unchecked_expectation_findings(
+                    platform, expected_nonce, expected_measurement, expected_rtmr0
+                )
+            )
 
             # -----------------------------------------------------------------
             # Optional Verification: NIZK Execution Proofs
