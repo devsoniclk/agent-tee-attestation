@@ -38,7 +38,9 @@ def tool_attest_verify_quote(
 ) -> str:
     """Verify a hardware attestation quote from Intel TDX, AMD SEV-SNP, AWS Nitro, or Apple Secure Enclave."""
     try:
-        quote_bytes = base64.b64decode(quote_base64)
+        # Line breaks and spaces from wrapped base64 are fine, but any other
+        # character outside the alphabet is an error rather than dropped.
+        quote_bytes = base64.b64decode("".join(quote_base64.split()), validate=True)
     except Exception as e:
         return json.dumps({"error": f"Invalid base64 quote: {e}"})
 

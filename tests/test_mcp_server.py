@@ -181,3 +181,41 @@ def test_platform_specs_give_the_nitro_binding_the_engine_checks():
     binding = specs["aws_nitro"]["key_binding"]
     assert "SHA-384" in binding
     assert "SHA-256" not in binding
+
+
+@pytest.mark.parametrize("bad", ["%%%%", "aGVsbG8=junk", "AAAA!!!!"])
+def test_tool_attest_verify_quote_rejects_characters_outside_base64(bad):
+    res = json.loads(tool_attest_verify_quote("intel_tdx", bad))
+    assert "error" in res
+    assert "valid_signature" not in res
+
+
+def test_tool_attest_verify_quote_does_not_drop_stray_characters(monkeypatch):
+    # A quote with characters that are not base64 mixed in is not the quote
+    # that was signed, and must not be verified as if the stray characters
+    # had never been there.
+    from agent_tee_attestation import mcp_server
+    from agent_tee_attestation.engine import ConfidentialAttestationEngine
+
+    monkeypatch.setattr(
+        mcp_server,
+        "_ENGINE",
+        ConfidentialAttestationEngine(**ConfidentialMockFixtureGenerator.trusted_roots()),
+    )
+    _priv, pubkey_der, pubkey_pem = ConfidentialMockFixtureGenerator.generate_ephemeral_keypair()
+    quote_b64 = base64.b64encode(
+        ConfidentialMockFixtureGenerator.create_aws_nitro_cose(ephemeral_pubkey_der=pubkey_der)
+    ).decode("ascii")
+    tampered = quote_b64[:40] + "*#*" + quote_b64[40:]
+    res = json.loads(
+        tool_attest_verify_quote("aws_nitro", tampered, ephemeral_pubkey_pem=pubkey_pem.decode("utf-8"))
+    )
+    assert "error" in res
+
+    # Line wrapped base64, as base64(1) and PEM style tools write it, is
+    # still accepted.
+    wrapped = "\n".join(quote_b64[i : i + 76] for i in range(0, len(quote_b64), 76)) + "\n"
+    res = json.loads(
+        tool_attest_verify_quote("aws_nitro", wrapped, ephemeral_pubkey_pem=pubkey_pem.decode("utf-8"))
+    )
+    assert res["is_secure"] is True
