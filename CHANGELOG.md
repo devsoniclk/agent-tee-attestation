@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An empty NIZK proof bundle (`{}` or `[]`, for example a `--nizk-file` that holds `{}`) is now checked and fails with `TEE-012`. Before, the check was skipped, so the report had no NIZK finding and `--veto` exited 0.
 - The CLI now exits 2 with an error when `--pubkey-file`, `--nizk-file` or `--audit-mem-file` names a file that does not exist, and when the NIZK file is not valid JSON. Before, a missing file silently skipped that check, so a mistyped path let `--veto` exit 0 without key binding, proof or memory being checked, and invalid JSON ended in a traceback.
 
+### Fixed
+- `python -m agent_tee_attestation.mcp_server` now starts the MCP server. Before, the module had no entry point, so the command exited at once without serving anything.
+
 ### Added
 - `ConfidentialAttestationEngine(trusted_nitro_roots=..., trusted_apple_roots=...)`, CLI `--nitro-root` and `--apple-root`, and MCP environment variables `AGENT_TEE_NITRO_ROOTS` and `AGENT_TEE_APPLE_ROOTS`.
 - The Apple parser reads the standard `attStmt.x5c` list.
