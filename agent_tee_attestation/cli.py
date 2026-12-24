@@ -48,9 +48,19 @@ def main(args_list: list[str] | None = None) -> int:
 
     args = parser.parse_args(args_list)
 
+    # Help is for a bare invocation only. Options without a quote, or an
+    # empty --quote-file "$UNSET", must not exit 0 and pass a --veto gate
+    # that verified nothing.
+    argv = sys.argv[1:] if args_list is None else list(args_list)
+    if args.quote_file is None:
+        if not argv:
+            parser.print_help()
+            return 0
+        print("[-] Error: --quote-file is required; nothing was verified.", file=sys.stderr)
+        return 2
     if not args.quote_file:
-        parser.print_help()
-        return 0
+        print("[-] Error: --quote-file is empty; nothing was verified.", file=sys.stderr)
+        return 2
 
     if not args.platform:
         print("[-] Error: --platform is required when --quote-file is provided.", file=sys.stderr)
