@@ -370,11 +370,13 @@ class ConfidentialAttestationEngine:
         if not buffer_bytes:
             return True, None
 
-        # Check for non-zero bytes (buffer must be strictly zeroed / wiped)
-        non_zero_indices = [idx for idx, b in enumerate(buffer_bytes[:512]) if b != 0]
-        if non_zero_indices:
-            leak_sample = buffer_bytes[non_zero_indices[0] : non_zero_indices[0] + 16].hex()
-            return False, f"Unscrubbed dirty memory detected at byte offset {non_zero_indices[0]} (sample: {leak_sample})"
+        # The whole buffer must be zeroed; a secret past any fixed prefix is
+        # still a leak. lstrip finds the first non-zero byte without a Python loop.
+        data = bytes(buffer_bytes)
+        first_dirty = len(data) - len(data.lstrip(b"\x00"))
+        if first_dirty < len(data):
+            leak_sample = data[first_dirty : first_dirty + 16].hex()
+            return False, f"Unscrubbed dirty memory detected at byte offset {first_dirty} (sample: {leak_sample})"
 
         return True, None
 
