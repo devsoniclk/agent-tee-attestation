@@ -90,3 +90,15 @@ def test_attestation_report_is_secure_and_veto():
     assert d["platform"] == "intel_tdx"
     assert d["findings_count"] == 1
     assert d["is_secure"] is False
+
+
+def test_report_timestamp_is_utc_and_says_so():
+    report = AttestationReport(
+        platform=TEEPlatform.AWS_NITRO,
+        valid_signature=False,
+        tcb_status=TCBStatus.UNKNOWN,
+        debug_allowed=False,
+    )
+    assert report.timestamp.utcoffset() == datetime.timedelta(0)
+    # Consumers of the JSON report must not have to guess the time zone.
+    assert report.to_dict()["timestamp"].endswith("+00:00")
