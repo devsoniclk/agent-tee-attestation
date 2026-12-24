@@ -245,3 +245,34 @@ def test_cli_invalid_nizk_json_is_an_error(tmp_path, capsys):
     exit_code = main(["--quote-file", q_file, "--platform", "intel_tdx", "--nizk-file", nizk_file])
     assert exit_code == 2
     assert "NIZK proof file is not valid JSON" in capsys.readouterr().err
+
+
+def test_cli_quote_path_that_is_a_directory_is_an_error(tmp_path, capsys):
+    exit_code = main(["--quote-file", str(tmp_path), "--platform", "intel_tdx"])
+    assert exit_code == 2
+    assert "Quote file not found" in capsys.readouterr().err
+
+
+def test_cli_root_path_that_is_a_directory_is_an_error(tmp_path, capsys):
+    q_file = tmp_path / "quote.bin"
+    q_file.write_bytes(b"\x00" * 700)
+    exit_code = main(
+        ["--quote-file", str(q_file), "--platform", "aws_nitro", "--nitro-root", str(tmp_path)]
+    )
+    assert exit_code == 2
+    assert "Root certificate file not found" in capsys.readouterr().err
+
+
+def test_cli_unreadable_input_file_is_an_error(tmp_path, capsys, monkeypatch):
+    from agent_tee_attestation import cli
+
+    q_file = tmp_path / "quote.bin"
+    q_file.write_bytes(b"\x00" * 700)
+
+    def denied(path, *args, **kwargs):
+        raise PermissionError(13, "Permission denied", path)
+
+    monkeypatch.setattr(cli, "open", denied, raising=False)
+    exit_code = main(["--quote-file", str(q_file), "--platform", "intel_tdx"])
+    assert exit_code == 2
+    assert "Could not read input file" in capsys.readouterr().err
