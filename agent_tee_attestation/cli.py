@@ -56,12 +56,9 @@ def main(args_list: list[str] | None = None) -> int:
         print("[-] Error: --platform is required when --quote-file is provided.", file=sys.stderr)
         return 2
 
-    if not os.path.exists(args.quote_file):
+    if not os.path.isfile(args.quote_file):
         print(f"[-] Error: Quote file not found: {args.quote_file}", file=sys.stderr)
         return 2
-
-    with open(args.quote_file, "rb") as f:
-        raw_quote = f.read()
 
     # A check the user asked for must not be skipped because its input file
     # is missing: that would let --veto pass without the check running.
@@ -75,34 +72,38 @@ def main(args_list: list[str] | None = None) -> int:
             print(f"[-] Error: {label} not found: {path}", file=sys.stderr)
             return 2
 
-    pubkey_bytes = None
-    if args.pubkey_file is not None:
-        with open(args.pubkey_file, "rb") as f:
-            pubkey_bytes = f.read()
+    def read_bytes(path):
+        with open(path, "rb") as f:
+            return f.read()
+
+    try:
+        raw_quote = read_bytes(args.quote_file)
+        pubkey_bytes = read_bytes(args.pubkey_file) if args.pubkey_file is not None else None
+        nizk_raw = read_bytes(args.nizk_file) if args.nizk_file is not None else None
+        mem_buffer = read_bytes(args.audit_mem_file) if args.audit_mem_file is not None else None
+    except OSError as err:
+        print(f"[-] Error: Could not read input file: {err}", file=sys.stderr)
+        return 2
 
     nizk_bundle = None
-    if args.nizk_file is not None:
+    if nizk_raw is not None:
         try:
-            with open(args.nizk_file, "rb") as f:
-                nizk_bundle = json.load(f)
+            nizk_bundle = json.loads(nizk_raw)
         except ValueError as err:
             print(f"[-] Error: NIZK proof file is not valid JSON: {err}", file=sys.stderr)
             return 2
-
-    mem_buffer = None
-    if args.audit_mem_file is not None:
-        with open(args.audit_mem_file, "rb") as f:
-            mem_buffer = f.read()
 
     def read_roots(paths):
         if not paths:
             return None
         roots = []
         for path in paths:
-            if not os.path.exists(path):
+            if not os.path.isfile(path):
                 raise FileNotFoundError(path)
-            with open(path, "rb") as f:
-                roots.append(f.read())
+            try:
+                roots.append(read_bytes(path))
+            except OSError as err:
+                raise ValueError(err) from err
         return roots
 
     try:
