@@ -66,6 +66,18 @@ def main(args_list: list[str] | None = None) -> int:
         print("[-] Error: --platform is required when --quote-file is provided.", file=sys.stderr)
         return 2
 
+    # The engine skips a comparison whose expected value is empty, so an
+    # empty --expected-measurement "$UNSET" would drop that check silently.
+    expectations = (
+        (args.expected_measurement, "--expected-measurement"),
+        (args.expected_rtmr0, "--expected-rtmr0"),
+        (args.expected_nonce, "--expected-nonce"),
+    )
+    for value, flag in expectations:
+        if value is not None and not value.strip():
+            print(f"[-] Error: {flag} is empty; pass the value to compare or leave the option out.", file=sys.stderr)
+            return 2
+
     if not os.path.isfile(args.quote_file):
         print(f"[-] Error: Quote file not found: {args.quote_file}", file=sys.stderr)
         return 2
