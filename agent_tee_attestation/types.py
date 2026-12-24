@@ -48,7 +48,9 @@ class AttestationReport:
     bound_pubkey_verified: bool = False
     nizk_proof_verified: bool = False
     memory_scrubbed_verified: bool = False
-    timestamp: datetime.datetime = field(default_factory=datetime.datetime.utcnow)
+    timestamp: datetime.datetime = field(
+        default_factory=lambda: datetime.datetime.now(datetime.timezone.utc)
+    )
     measurements: Dict[str, str] = field(default_factory=dict)
     findings: List[Finding] = field(default_factory=list)
     report_data_hex: Optional[str] = None
