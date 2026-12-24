@@ -712,10 +712,27 @@ class ConfidentialAttestationEngine:
 
                 now_ms = int(time.time() * 1000)
                 doc_timestamp_ms = parsed["timestamp"]
-                age_sec = (now_ms - doc_timestamp_ms) / 1000.0
+                # The Nitro secure module writes the timestamp as an unsigned
+                # integer of milliseconds. Anything else cannot be dated: a NaN
+                # age compares false against every limit and would pass as fresh.
+                timestamp_valid = isinstance(doc_timestamp_ms, int) and not isinstance(doc_timestamp_ms, bool)
+                age_sec = (now_ms - doc_timestamp_ms) / 1000.0 if timestamp_valid else None
                 report.quote_age_seconds = age_sec
 
-                if age_sec > max_quote_age_seconds:
+                if age_sec is None:
+                    report.findings.append(
+                        Finding(
+                            id="TEE-002",
+                            title="Malformed AWS Nitro Enclave Attestation Document Timestamp",
+                            severity="HIGH",
+                            cvss_score=8.1,
+                            platform=platform.value,
+                            description="The attestation document timestamp is not an integer count of milliseconds, so its freshness cannot be checked.",
+                            evidence=f"Timestamp: {doc_timestamp_ms!r}",
+                            remediation="Reject documents whose timestamp is not an unsigned integer, as the Nitro secure module emits it.",
+                        )
+                    )
+                elif age_sec > max_quote_age_seconds:
                     report.findings.append(
                         Finding(
                             id="TEE-002",

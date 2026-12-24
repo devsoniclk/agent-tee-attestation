@@ -251,6 +251,7 @@ class ConfidentialMockFixtureGenerator:
         age_seconds_offset: float = 0.0,
         tampered_signature: bool = False,
         tampered_key_hash: bool = False,
+        timestamp_ms: Any = None,
     ) -> bytes:
         root_key, root_cert = cls._test_root("nitro")
         leaf_key = ec.generate_private_key(ec.SECP384R1(), default_backend())
@@ -268,7 +269,8 @@ class ConfidentialMockFixtureGenerator:
         )
         leaf_cert_der = leaf_cert.public_bytes(serialization.Encoding.DER)
 
-        timestamp_ms = int((time.time() - age_seconds_offset) * 1000)
+        if timestamp_ms is None:
+            timestamp_ms = int((time.time() - age_seconds_offset) * 1000)
         user_data = (
             hashlib.sha384(b"tampered_key").digest()
             if tampered_key_hash
@@ -443,6 +445,9 @@ class ConfidentialMockFixtureGenerator:
             buf.append(0xF5 if obj else 0xF4)
         elif obj is None:
             buf.append(0xF6)
+        elif isinstance(obj, float):
+            buf.append(0xFB)
+            buf.extend(struct.pack(">d", obj))
         elif isinstance(obj, int):
             if obj >= 0:
                 cls._encode_header(buf, 0, obj)
