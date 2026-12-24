@@ -69,6 +69,7 @@ class ConfidentialAttestationEngine:
     # report body. Type 2 is a TDX 1.0 body (584 bytes); type 3 is a TDX 1.5
     # body, which appends TEE_TCB_SVN_2 and MRSERVICETD (648 bytes).
     TDX_V5_BODY_SIZES = {2: 584, 3: 648}
+    TDX_TEE_TYPE = 0x81
 
     def parse_intel_tdx_quote(self, raw_quote: bytes) -> Dict[str, Any]:
         if len(raw_quote) < 632:
@@ -77,6 +78,11 @@ class ConfidentialAttestationEngine:
         version, att_key_type, tee_type, reserved = struct.unpack("<HHII", raw_quote[0:12])
         qe_vendor_id = raw_quote[12:28]
         user_data = raw_quote[28:48]
+
+        # tee_type 0x81 marks a TDX quote; 0x00 is an SGX quote, whose report
+        # body has a different layout and no TD fields at these offsets.
+        if tee_type != self.TDX_TEE_TYPE:
+            raise ValueError(f"Not an Intel TDX quote: tee_type {tee_type:#x}, expected {self.TDX_TEE_TYPE:#x}")
 
         if version == 4:
             body_start, body_end = 48, 632

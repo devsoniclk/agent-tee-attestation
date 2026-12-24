@@ -56,3 +56,15 @@ def test_unsupported_quote_version_is_rejected():
     report = ConfidentialAttestationEngine().verify(quote, TEEPlatform.INTEL_TDX)
     assert [f.id for f in report.findings] == ["TEE-010"]
     assert "version 3" in report.findings[0].evidence
+
+
+def test_sgx_quote_is_not_accepted_as_tdx():
+    _priv, pubkey_der, _pem = ConfidentialMockFixtureGenerator.generate_ephemeral_keypair()
+    quote = ConfidentialMockFixtureGenerator.create_intel_tdx_quote(pubkey_der)
+    quote = quote[:4] + struct.pack("<I", 0x00) + quote[8:]  # tee_type 0 is SGX
+    report = ConfidentialAttestationEngine().verify(
+        quote, TEEPlatform.INTEL_TDX, ephemeral_pubkey_bytes=pubkey_der
+    )
+    assert [f.id for f in report.findings] == ["TEE-010"]
+    assert "tee_type 0x0" in report.findings[0].evidence
+    assert report.bound_pubkey_verified is False
