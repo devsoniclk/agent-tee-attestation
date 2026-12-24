@@ -508,6 +508,15 @@ class ConfidentialAttestationEngine:
         expected_apple_counter_min: int = 1,
         max_quote_age_seconds: float = 3600.0,
     ) -> AttestationReport:
+        # Accept the platform's string value too. Anything that is not one of
+        # the four platforms would match no branch below and come back as a
+        # report with no findings, which a veto gate reads as a pass.
+        try:
+            platform = TEEPlatform(platform)
+        except ValueError:
+            supported = ", ".join(p.value for p in TEEPlatform)
+            raise ValueError(f"Unsupported TEE platform {platform!r}; expected one of: {supported}") from None
+
         # Normalize PEM public key bytes to canonical DER SubjectPublicKeyInfo if needed
         pubkey_parse_error = None
         if ephemeral_pubkey_bytes and b"-----BEGIN" in ephemeral_pubkey_bytes:
