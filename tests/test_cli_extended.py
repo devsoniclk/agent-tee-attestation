@@ -2,6 +2,7 @@
 
 import json
 
+import pytest
 from cryptography.hazmat.primitives import serialization
 
 from agent_tee_attestation.cli import main
@@ -206,3 +207,41 @@ def test_cli_veto_rejects_empty_nizk_bundle(tmp_path, capsys):
     assert exit_code == 1
     assert "TEE-012" in captured.out
     assert "NIZK Transcript       : [-] FAILED" in captured.out
+
+
+@pytest.mark.parametrize(
+    "flag, label",
+    [
+        ("--pubkey-file", "Public key file not found"),
+        ("--nizk-file", "NIZK proof file not found"),
+        ("--audit-mem-file", "Memory dump file not found"),
+    ],
+)
+def test_cli_missing_input_file_is_an_error(tmp_path, capsys, flag, label):
+    _priv, pubkey_der, _pem = ConfidentialMockFixtureGenerator.generate_ephemeral_keypair()
+    q_file = str(tmp_path / "nitro.bin")
+    with open(q_file, "wb") as f:
+        f.write(ConfidentialMockFixtureGenerator.create_aws_nitro_cose(pubkey_der))
+    exit_code = main(
+        [
+            "--quote-file", q_file,
+            "--platform", "aws_nitro",
+            "--nitro-root", _write_fixture_nitro_root(tmp_path),
+            flag, str(tmp_path / "typo.bin"),
+            "--veto",
+        ]
+    )
+    assert exit_code == 2
+    assert label in capsys.readouterr().err
+
+
+def test_cli_invalid_nizk_json_is_an_error(tmp_path, capsys):
+    q_file = str(tmp_path / "tdx.bin")
+    with open(q_file, "wb") as f:
+        f.write(b"\x00" * 640)
+    nizk_file = str(tmp_path / "nizk.json")
+    with open(nizk_file, "w") as f:
+        f.write("{not json")
+    exit_code = main(["--quote-file", q_file, "--platform", "intel_tdx", "--nizk-file", nizk_file])
+    assert exit_code == 2
+    assert "NIZK proof file is not valid JSON" in capsys.readouterr().err

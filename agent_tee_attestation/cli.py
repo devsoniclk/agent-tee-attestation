@@ -63,18 +63,34 @@ def main(args_list: list[str] | None = None) -> int:
     with open(args.quote_file, "rb") as f:
         raw_quote = f.read()
 
+    # A check the user asked for must not be skipped because its input file
+    # is missing: that would let --veto pass without the check running.
+    inputs = (
+        (args.pubkey_file, "Public key file"),
+        (args.nizk_file, "NIZK proof file"),
+        (args.audit_mem_file, "Memory dump file"),
+    )
+    for path, label in inputs:
+        if path is not None and not os.path.isfile(path):
+            print(f"[-] Error: {label} not found: {path}", file=sys.stderr)
+            return 2
+
     pubkey_bytes = None
-    if args.pubkey_file and os.path.exists(args.pubkey_file):
+    if args.pubkey_file is not None:
         with open(args.pubkey_file, "rb") as f:
             pubkey_bytes = f.read()
 
     nizk_bundle = None
-    if args.nizk_file and os.path.exists(args.nizk_file):
-        with open(args.nizk_file, "r") as f:
-            nizk_bundle = json.load(f)
+    if args.nizk_file is not None:
+        try:
+            with open(args.nizk_file, "rb") as f:
+                nizk_bundle = json.load(f)
+        except ValueError as err:
+            print(f"[-] Error: NIZK proof file is not valid JSON: {err}", file=sys.stderr)
+            return 2
 
     mem_buffer = None
-    if args.audit_mem_file and os.path.exists(args.audit_mem_file):
+    if args.audit_mem_file is not None:
         with open(args.audit_mem_file, "rb") as f:
             mem_buffer = f.read()
 

@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An App Attest bundle without a credential certificate now gets the finding `TEE-006`. Before, it produced no finding at all, so `--veto` exited 0 and the CLI printed "Zero vulnerabilities detected" for evidence with nothing signed in it.
 - The memory scrubbing audit now checks the whole buffer. It used to look at the first 512 bytes only, so a dump with a key or token after that offset was reported as zero leakage by the engine, the CLI `--audit-mem-file` and the MCP `attest_audit_memory` tool.
 - An empty NIZK proof bundle (`{}` or `[]`, for example a `--nizk-file` that holds `{}`) is now checked and fails with `TEE-012`. Before, the check was skipped, so the report had no NIZK finding and `--veto` exited 0.
+- The CLI now exits 2 with an error when `--pubkey-file`, `--nizk-file` or `--audit-mem-file` names a file that does not exist, and when the NIZK file is not valid JSON. Before, a missing file silently skipped that check, so a mistyped path let `--veto` exit 0 without key binding, proof or memory being checked, and invalid JSON ended in a traceback.
 
 ### Added
 - `ConfidentialAttestationEngine(trusted_nitro_roots=..., trusted_apple_roots=...)`, CLI `--nitro-root` and `--apple-root`, and MCP environment variables `AGENT_TEE_NITRO_ROOTS` and `AGENT_TEE_APPLE_ROOTS`.
