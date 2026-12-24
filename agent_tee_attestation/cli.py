@@ -4,12 +4,23 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import sys
 from typing import Any, Dict
 
 from agent_tee_attestation.engine import ConfidentialAttestationEngine
 from agent_tee_attestation.types import TEEPlatform
+
+
+def _positive_seconds(text: str) -> float:
+    try:
+        value = float(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not a number of seconds: {text!r}") from None
+    if not math.isfinite(value) or value <= 0:
+        raise argparse.ArgumentTypeError(f"must be a positive number of seconds, got {text!r}")
+    return value
 
 
 def main(args_list: list[str] | None = None) -> int:
@@ -28,6 +39,12 @@ def main(args_list: list[str] | None = None) -> int:
     parser.add_argument("--expected-rtmr0", help="Expected Intel TDX RTMR0 measurement hex")
     parser.add_argument("--pubkey-file", "-k", help="Path to agent ephemeral public key PEM/DER")
     parser.add_argument("--expected-nonce", "-n", help="Expected challenge nonce")
+    parser.add_argument(
+        "--max-quote-age",
+        type=_positive_seconds,
+        metavar="SECONDS",
+        help="Reject AWS Nitro documents signed more than SECONDS ago (default 3600)",
+    )
     parser.add_argument("--nizk-file", help="Path to JSON NIZK execution proof bundle")
     parser.add_argument("--audit-mem-file", help="Path to memory buffer dump for zero-leakage scrubbing audit")
     parser.add_argument(
@@ -77,6 +94,12 @@ def main(args_list: list[str] | None = None) -> int:
         if value is not None and not value.strip():
             print(f"[-] Error: {flag} is empty; pass the value to compare or leave the option out.", file=sys.stderr)
             return 2
+
+    # Only Nitro documents carry a signed timestamp; elsewhere the limit
+    # would be accepted and never applied.
+    if args.max_quote_age is not None and args.platform != TEEPlatform.AWS_NITRO.value:
+        print("[-] Error: --max-quote-age applies to aws_nitro documents only.", file=sys.stderr)
+        return 2
 
     if not os.path.isfile(args.quote_file):
         print(f"[-] Error: Quote file not found: {args.quote_file}", file=sys.stderr)
@@ -140,6 +163,7 @@ def main(args_list: list[str] | None = None) -> int:
         print(f"[-] Error: Could not read root certificate: {err}", file=sys.stderr)
         return 2
     platform = TEEPlatform(args.platform)
+    freshness = {} if args.max_quote_age is None else {"max_quote_age_seconds": args.max_quote_age}
     report = engine.verify(
         quote_bytes=raw_quote,
         platform=platform,
@@ -149,6 +173,7 @@ def main(args_list: list[str] | None = None) -> int:
         expected_nonce=args.expected_nonce,
         nizk_proof_bundle=nizk_bundle,
         memory_buffer_to_audit=mem_buffer,
+        **freshness,
     )
 
     if args.json:
