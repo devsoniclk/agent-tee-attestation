@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The memory scrubbing audit now checks the whole buffer. It used to look at the first 512 bytes only, so a dump with a key or token after that offset was reported as zero leakage by the engine, the CLI `--audit-mem-file` and the MCP `attest_audit_memory` tool.
 - An empty NIZK proof bundle (`{}` or `[]`, for example a `--nizk-file` that holds `{}`) is now checked and fails with `TEE-012`. Before, the check was skipped, so the report had no NIZK finding and `--veto` exited 0.
 - The CLI now exits 2 with an error when `--pubkey-file`, `--nizk-file` or `--audit-mem-file` names a file that does not exist, and when the NIZK file is not valid JSON. Before, a missing file silently skipped that check, so a mistyped path let `--veto` exit 0 without key binding, proof or memory being checked, and invalid JSON ended in a traceback.
+- An expected value that the platform's checks never compare now adds a HIGH finding ("Expected Nonce Not Checked", "Expected Measurement Not Checked" or "Expected RTMR0 Not Checked"). This covers `expected_nonce` for App Attest, TDX and SEV-SNP, `expected_measurement` for App Attest and `expected_rtmr0` outside TDX. Before, these were ignored, so App Attest evidence passed `--veto` with `--expected-nonce` set although no nonce was compared.
 
 ### Fixed
 - `python -m agent_tee_attestation.mcp_server` now starts the MCP server. Before, the module had no entry point, so the command exited at once without serving anything.
