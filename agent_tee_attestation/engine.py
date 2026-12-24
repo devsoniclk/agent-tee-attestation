@@ -509,13 +509,17 @@ class ConfidentialAttestationEngine:
         max_quote_age_seconds: float = 3600.0,
     ) -> AttestationReport:
         # Normalize PEM public key bytes to canonical DER SubjectPublicKeyInfo if needed
+        pubkey_parse_error = None
         if ephemeral_pubkey_bytes and b"-----BEGIN" in ephemeral_pubkey_bytes:
             try:
                 from cryptography.hazmat.primitives.serialization import load_pem_public_key, Encoding, PublicFormat
                 key_obj = load_pem_public_key(ephemeral_pubkey_bytes)
                 ephemeral_pubkey_bytes = key_obj.public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo)
-            except Exception:
-                pass
+            except Exception as key_err:
+                # Hashing the PEM text instead would compare the evidence with
+                # something that is not a key, so report it and skip binding.
+                pubkey_parse_error = str(key_err) or type(key_err).__name__
+                ephemeral_pubkey_bytes = None
 
         report = AttestationReport(
             platform=platform,
@@ -523,6 +527,19 @@ class ConfidentialAttestationEngine:
             tcb_status=TCBStatus.UNKNOWN,
             debug_allowed=False,
         )
+        if pubkey_parse_error is not None:
+            report.findings.append(
+                Finding(
+                    id="TEE-001",
+                    title="Ephemeral Public Key Could Not Be Parsed",
+                    severity="CRITICAL",
+                    cvss_score=9.8,
+                    platform=platform.value,
+                    description="The ephemeral public key looks like PEM but does not parse, so its binding to the evidence could not be checked.",
+                    evidence=f"PEM public key parse error: {pubkey_parse_error}",
+                    remediation="Pass the agent's public key as a valid PEM or DER SubjectPublicKeyInfo.",
+                )
+            )
 
         try:
             if platform == TEEPlatform.INTEL_TDX:
