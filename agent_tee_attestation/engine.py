@@ -151,9 +151,12 @@ class ConfidentialAttestationEngine:
         id_key_digest = raw_report[224:272]
         author_key_digest = raw_report[272:320]
         report_id = raw_report[320:352]
-        reported_tcb = struct.unpack("<Q", raw_report[352:360])[0]
-        chip_id = raw_report[384:448]
-        committed_tcb = struct.unpack("<Q", raw_report[448:456])[0]
+        # Offsets from the SEV-SNP ABI ATTESTATION_REPORT table: REPORT_ID_MA
+        # sits at 0x160, so REPORTED_TCB is at 0x180, CHIP_ID at 0x1A0 and
+        # COMMITTED_TCB at 0x1E0.
+        reported_tcb = struct.unpack("<Q", raw_report[0x180:0x188])[0]
+        chip_id = raw_report[0x1A0:0x1E0]
+        committed_tcb = struct.unpack("<Q", raw_report[0x1E0:0x1E8])[0]
 
         sig_bytes = raw_report[672:1184]
         r_bytes = sig_bytes[0:72]
@@ -161,7 +164,8 @@ class ConfidentialAttestationEngine:
 
         debug_allowed = bool(policy & (1 << 19))
         migration_allowed = bool(policy & (1 << 18))
-        smt_allowed = bool(policy & (1 << 17))
+        # Bit 16 is SMT; bit 17 is reserved and always set.
+        smt_allowed = bool(policy & (1 << 16))
 
         return {
             "version": version,
@@ -577,6 +581,7 @@ class ConfidentialAttestationEngine:
                 report.debug_allowed = parsed["policy"]["debug_allowed"]
                 report.measurements = {"LAUNCH_MEASUREMENT": parsed["measurement"]}
                 report.report_data_hex = parsed["report_data"]
+                report.chip_id = parsed["chip_id"]
 
                 if report.debug_allowed:
                     report.findings.append(

@@ -200,6 +200,7 @@ class ConfidentialMockFixtureGenerator:
         id_key_digest = b"\x00" * 48
         author_key_digest = b"\x00" * 48
         report_id = b"\x55" * 32
+        report_id_ma = b"\xff" * 32
         reported_tcb = 0x0001000200030004
         reserved_mid = b"\x00" * 24
         chip_id = b"\x99" * 64
@@ -213,7 +214,7 @@ class ConfidentialMockFixtureGenerator:
         committed_major = 1
         reserved_com = 0
         launch_tcb = 0x0001000200030004
-        reserved_pad = b"\x00" * 200
+        reserved_pad = b"\x00" * 168
 
         mid = (
             report_data
@@ -222,6 +223,7 @@ class ConfidentialMockFixtureGenerator:
             + id_key_digest
             + author_key_digest
             + report_id
+            + report_id_ma
             + struct.pack("<Q", reported_tcb)
             + reserved_mid
             + chip_id
