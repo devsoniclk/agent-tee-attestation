@@ -775,7 +775,22 @@ class ConfidentialAttestationEngine:
                     )
 
                 # 2. X.509 Certificate Chain & Root OID Verification
-                if parsed["cred_cert_der"]:
+                if not parsed["cred_cert_der"]:
+                    # Without a credential certificate nothing in the bundle is
+                    # signed, so it must not pass a veto gate silently.
+                    report.findings.append(
+                        Finding(
+                            id="TEE-006",
+                            title="Apple App Attest Credential Certificate Missing",
+                            severity="CRITICAL",
+                            cvss_score=9.8,
+                            platform=platform.value,
+                            description="The attestation carries no credential certificate (attStmt.x5c is empty), so none of its contents can be verified.",
+                            evidence="attStmt.x5c and attStmt.credCert are missing or empty",
+                            remediation="Reject App Attest evidence that does not include the credential certificate and its intermediate in attStmt.x5c.",
+                        )
+                    )
+                else:
                     try:
                         leaf_cert = x509.load_der_x509_certificate(parsed["cred_cert_der"], default_backend())
                         report.subject = leaf_cert.subject.rfc4514_string()

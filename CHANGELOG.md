@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The NIZK check no longer passes a proof bundle that has no `transcript_hash`; before, such a bundle passed with nothing checked. Fields of the wrong type now fail with a message instead of raising.
 - A NIZK bundle that passes now adds the finding `TEE-015` (MEDIUM): only its fields and Fiat-Shamir transcript were checked, not the Groth16 pairing, so it does not prove the agent ran the circuit. The CLI and MCP tool say the same. The docs no longer describe this as Groth16 proof verification.
 - The CBOR decoder is now strict about untrusted input. A truncated byte or text string used to come back silently shortened, and truncated lengths raised `IndexError` or `struct.error` instead of `ValueError`. Invalid UTF-8 was replaced instead of rejected, a repeated map key silently kept the last value, and deep nesting ended in `RecursionError`. Each of these now raises `ValueError`. Nitro and App Attest documents with bytes after the CBOR item are rejected.
+- An App Attest bundle without a credential certificate now gets the finding `TEE-006`. Before, it produced no finding at all, so `--veto` exited 0 and the CLI printed "Zero vulnerabilities detected" for evidence with nothing signed in it.
 
 ### Added
 - `ConfidentialAttestationEngine(trusted_nitro_roots=..., trusted_apple_roots=...)`, CLI `--nitro-root` and `--apple-root`, and MCP environment variables `AGENT_TEE_NITRO_ROOTS` and `AGENT_TEE_APPLE_ROOTS`.

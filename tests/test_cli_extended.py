@@ -142,3 +142,22 @@ def test_cli_missing_root_file(tmp_path, capsys):
     ])
     assert code == 2
     assert "Root certificate file not found" in capsys.readouterr().err
+
+
+def test_cli_veto_rejects_apple_bundle_without_certificate(tmp_path, capsys):
+    import hashlib
+    import struct
+
+    auth_data = hashlib.sha256(b"com.example.app").digest() + b"\x45" + struct.pack(">I", 5) + b"appattestdevelop"
+    q_file = str(tmp_path / "apple.cbor")
+    with open(q_file, "wb") as f:
+        f.write(
+            ConfidentialMockFixtureGenerator._encode_cbor(
+                {"fmt": "apple-appattest", "attStmt": {}, "authData": auth_data}
+            )
+        )
+    exit_code = main(["--quote-file", q_file, "--platform", "apple_secure_enclave", "--veto"])
+    captured = capsys.readouterr()
+    assert exit_code == 1
+    assert "TEE-006" in captured.out
+    assert "Zero vulnerabilities detected" not in captured.out
