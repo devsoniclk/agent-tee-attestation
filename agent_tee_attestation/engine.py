@@ -65,6 +65,11 @@ class ConfidentialAttestationEngine:
     # ---------------------------------------------------------------------
     # 1. Intel TDX Parser & Verifier
     # ---------------------------------------------------------------------
+    # Quote v5 puts a body descriptor (type, size) between the header and the
+    # report body. Type 2 is a TDX 1.0 body (584 bytes); type 3 is a TDX 1.5
+    # body, which appends TEE_TCB_SVN_2 and MRSERVICETD (648 bytes).
+    TDX_V5_BODY_SIZES = {2: 584, 3: 648}
+
     def parse_intel_tdx_quote(self, raw_quote: bytes) -> Dict[str, Any]:
         if len(raw_quote) < 632:
             raise ValueError(f"Intel TDX quote too short: {len(raw_quote)} bytes, min 632 required")
@@ -73,7 +78,24 @@ class ConfidentialAttestationEngine:
         qe_vendor_id = raw_quote[12:28]
         user_data = raw_quote[28:48]
 
-        body = raw_quote[48:632]
+        if version == 4:
+            body_start, body_end = 48, 632
+        elif version == 5:
+            body_type, body_size = struct.unpack("<HI", raw_quote[48:54])
+            if self.TDX_V5_BODY_SIZES.get(body_type) != body_size:
+                raise ValueError(
+                    f"Intel TDX v5 quote has unsupported body type {body_type} of {body_size} bytes"
+                )
+            body_start, body_end = 54, 54 + body_size
+            if len(raw_quote) < body_end:
+                raise ValueError(
+                    f"Intel TDX v5 quote too short: {len(raw_quote)} bytes, {body_end} required"
+                )
+        else:
+            raise ValueError(f"Unsupported Intel TDX quote version {version}; expected 4 or 5")
+
+        # Fields shared by every body type sit in its first 584 bytes.
+        body = raw_quote[body_start:body_end]
         tee_tcb_svn = body[0:16]
         mrseam = body[16:64]
         mrsignerseam = body[64:112]
@@ -94,9 +116,9 @@ class ConfidentialAttestationEngine:
 
         sig_data_len = 0
         sig_data = b""
-        if len(raw_quote) >= 636:
-            sig_data_len = struct.unpack("<I", raw_quote[632:636])[0]
-            sig_data = raw_quote[636 : 636 + sig_data_len]
+        if len(raw_quote) >= body_end + 4:
+            sig_data_len = struct.unpack("<I", raw_quote[body_end : body_end + 4])[0]
+            sig_data = raw_quote[body_end + 4 : body_end + 4 + sig_data_len]
 
         return {
             "header": {
@@ -126,7 +148,7 @@ class ConfidentialAttestationEngine:
             },
             "sig_data_len": sig_data_len,
             "signature_data": sig_data.hex() if sig_data else None,
-            "raw_signed_data": raw_quote[0:632],
+            "raw_signed_data": raw_quote[0:body_end],
         }
 
     # ---------------------------------------------------------------------
